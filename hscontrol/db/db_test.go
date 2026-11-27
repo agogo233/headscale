@@ -286,6 +286,12 @@ func TestSQLiteMigrationAndDataValidation(t *testing.T) {
 				assert.False(t, node5.IsTagged(), "node5 (tags='[]') should be untagged")
 				require.NotNil(t, node5.Expiry, "node5 (user-owned) expiry must be preserved")
 				assert.Equal(t, 2099, node5.Expiry.UTC().Year(), "node5 future expiry preserved")
+
+				// 202611171200-node-key-expiry-disabled: the switch is on for
+				// tagged nodes only.
+				for _, n := range nodes {
+					assert.Equal(t, n.IsTagged(), n.KeyExpiryDisabled, "%s key expiry switch", n.Hostname)
+				}
 			},
 		},
 	}
@@ -321,15 +327,10 @@ func createSQLiteFromSQLFile(sqlFilePath, dbPath string) error {
 	return err
 }
 
-// requireConstraintFailed checks if the error is a constraint failure with
-// either SQLite and PostgreSQL error messages.
+// requireConstraintFailed checks that a unique index refused the write.
 func requireConstraintFailed(t *testing.T, err error) {
 	t.Helper()
-	require.Error(t, err)
-
-	if !strings.Contains(err.Error(), "UNIQUE constraint failed:") && !strings.Contains(err.Error(), "violates unique constraint") {
-		require.Failf(t, "expected error to contain a constraint failure, got: %s", err.Error())
-	}
+	require.ErrorIs(t, err, gorm.ErrDuplicatedKey)
 }
 
 func TestConstraints(t *testing.T) {
