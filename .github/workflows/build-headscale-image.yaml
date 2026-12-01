@@ -7,6 +7,21 @@ on:
   workflow_dispatch:
 
 jobs:
+  vet:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
   build-and-push:
     runs-on: ubuntu-24.04
     permissions:
