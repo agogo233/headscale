@@ -55,7 +55,8 @@ type AuthApproveOutputBody = map[string]interface{}
 
 // AuthApproveRequestBody defines model for AuthApproveRequestBody.
 type AuthApproveRequestBody struct {
-	AuthId *string `json:"authId,omitempty"`
+	AuthId               *string                `json:"authId,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // AuthRegisterOutputBody defines model for AuthRegisterOutputBody.
@@ -65,8 +66,9 @@ type AuthRegisterOutputBody struct {
 
 // AuthRegisterRequestBody defines model for AuthRegisterRequestBody.
 type AuthRegisterRequestBody struct {
-	AuthId *string `json:"authId,omitempty"`
-	User   *string `json:"user,omitempty"`
+	AuthId               *string                `json:"authId,omitempty"`
+	User                 *string                `json:"user,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // AuthRejectOutputBody defines model for AuthRejectOutputBody.
@@ -74,7 +76,8 @@ type AuthRejectOutputBody = map[string]interface{}
 
 // AuthRejectRequestBody defines model for AuthRejectRequestBody.
 type AuthRejectRequestBody struct {
-	AuthId *string `json:"authId,omitempty"`
+	AuthId               *string                `json:"authId,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // BackfillNodeIPsOutputBody defines model for BackfillNodeIPsOutputBody.
@@ -92,32 +95,36 @@ type CreateApiKeyOutputBody struct {
 
 // CreateApiKeyRequestBody defines model for CreateApiKeyRequestBody.
 type CreateApiKeyRequestBody struct {
-	Expiration *time.Time `json:"expiration,omitempty"`
+	Expiration           *time.Time             `json:"expiration,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // CreatePreAuthKeyRequestBody defines model for CreatePreAuthKeyRequestBody.
 type CreatePreAuthKeyRequestBody struct {
-	AclTags    *[]string  `json:"aclTags,omitempty"`
-	Ephemeral  *bool      `json:"ephemeral,omitempty"`
-	Expiration *time.Time `json:"expiration,omitempty"`
-	Reusable   *bool      `json:"reusable,omitempty"`
-	User       *string    `json:"user,omitempty"`
+	AclTags              *[]string              `json:"aclTags,omitempty"`
+	Ephemeral            *bool                  `json:"ephemeral,omitempty"`
+	Expiration           *time.Time             `json:"expiration,omitempty"`
+	Reusable             *bool                  `json:"reusable,omitempty"`
+	User                 *string                `json:"user,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // CreateUserRequestBody defines model for CreateUserRequestBody.
 type CreateUserRequestBody struct {
-	DisplayName *string `json:"displayName,omitempty"`
-	Email       *string `json:"email,omitempty"`
-	Name        *string `json:"name,omitempty"`
-	PictureUrl  *string `json:"pictureUrl,omitempty"`
+	DisplayName          *string                `json:"displayName,omitempty"`
+	Email                *string                `json:"email,omitempty"`
+	Name                 *string                `json:"name,omitempty"`
+	PictureUrl           *string                `json:"pictureUrl,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // DebugCreateNodeRequestBody defines model for DebugCreateNodeRequestBody.
 type DebugCreateNodeRequestBody struct {
-	Key    *string   `json:"key,omitempty"`
-	Name   *string   `json:"name,omitempty"`
-	Routes *[]string `json:"routes,omitempty"`
-	User   *string   `json:"user,omitempty"`
+	Key                  *string                `json:"key,omitempty"`
+	Name                 *string                `json:"name,omitempty"`
+	Routes               *[]string              `json:"routes,omitempty"`
+	User                 *string                `json:"user,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // DeleteApiKeyOutputBody defines model for DeleteApiKeyOutputBody.
@@ -132,62 +139,21 @@ type DeletePreAuthKeyOutputBody = map[string]interface{}
 // DeleteUserOutputBody defines model for DeleteUserOutputBody.
 type DeleteUserOutputBody = map[string]interface{}
 
-// ErrorDetail defines model for ErrorDetail.
-type ErrorDetail struct {
-	// Location Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
-	Location *string `json:"location,omitempty"`
-
-	// Message Error message text
-	Message *string `json:"message,omitempty"`
-
-	// Value The value at the given location
-	Value interface{} `json:"value,omitempty"`
-}
-
-// ErrorModel defines model for ErrorModel.
-type ErrorModel struct {
-	// Detail A human-readable explanation specific to this occurrence of the problem.
-	//
-	// Example: Property foo is required but is missing.
-	Detail *string `json:"detail,omitempty"`
-
-	// Errors Optional list of individual error details
-	Errors *[]ErrorDetail `json:"errors,omitempty"`
-
-	// Instance A URI reference that identifies the specific occurrence of the problem.
-	//
-	// Example: https://example.com/error-log/abc123
-	Instance *string `json:"instance,omitempty"`
-
-	// Status HTTP status code
-	//
-	// Example: 400
-	Status *int64 `json:"status,omitempty"`
-
-	// Title A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
-	//
-	// Example: Bad Request
-	Title *string `json:"title,omitempty"`
-
-	// Type A URI reference to human-readable documentation for the error.
-	//
-	// Example: https://example.com/errors/example
-	Type *string `json:"type,omitempty"`
-}
-
 // ExpireApiKeyOutputBody defines model for ExpireApiKeyOutputBody.
 type ExpireApiKeyOutputBody = map[string]interface{}
 
 // ExpireApiKeyRequestBody defines model for ExpireApiKeyRequestBody.
 type ExpireApiKeyRequestBody struct {
-	Id     *string `json:"id,omitempty"`
-	Prefix *string `json:"prefix,omitempty"`
+	Id                   *string                `json:"id,omitempty"`
+	Prefix               *string                `json:"prefix,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // ExpireNodeRequestBody defines model for ExpireNodeRequestBody.
 type ExpireNodeRequestBody struct {
-	DisableExpiry *bool      `json:"disableExpiry,omitempty"`
-	Expiry        *time.Time `json:"expiry,omitempty"`
+	DisableExpiry        *bool                  `json:"disableExpiry,omitempty"`
+	Expiry               *time.Time             `json:"expiry,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // ExpirePreAuthKeyOutputBody defines model for ExpirePreAuthKeyOutputBody.
@@ -195,7 +161,8 @@ type ExpirePreAuthKeyOutputBody = map[string]interface{}
 
 // ExpirePreAuthKeyRequestBody defines model for ExpirePreAuthKeyRequestBody.
 type ExpirePreAuthKeyRequestBody struct {
-	Id *string `json:"id,omitempty"`
+	Id                   *string                `json:"id,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // HealthResponseBody defines model for HealthResponseBody.
@@ -269,13 +236,14 @@ type NodePreAuthKey struct {
 
 // PolicyRequestBody defines model for PolicyRequestBody.
 type PolicyRequestBody struct {
-	Policy *string `json:"policy,omitempty"`
+	Policy               *string                `json:"policy,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // PolicyResponseBody defines model for PolicyResponseBody.
 type PolicyResponseBody struct {
-	Policy    string    `json:"policy"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Policy    string     `json:"policy"`
+	UpdatedAt *time.Time `json:"updatedAt"`
 }
 
 // PreAuthKey defines model for PreAuthKey.
@@ -298,12 +266,24 @@ type PreAuthKeyOutputBody struct {
 
 // SetApprovedRoutesRequestBody defines model for SetApprovedRoutesRequestBody.
 type SetApprovedRoutesRequestBody struct {
-	Routes *[]string `json:"routes,omitempty"`
+	Routes               *[]string              `json:"routes,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // SetTagsRequestBody defines model for SetTagsRequestBody.
 type SetTagsRequestBody struct {
-	Tags *[]string `json:"tags,omitempty"`
+	Tags                 *[]string              `json:"tags,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// Status defines model for Status.
+type Status struct {
+	// Code gRPC status code
+	Code int32 `json:"code"`
+
+	// Details Always empty; kept for the 0.29 shape.
+	Details []interface{} `json:"details"`
+	Message string        `json:"message"`
 }
 
 // User defines model for User.
@@ -328,12 +308,6 @@ type DeleteApiKeyParams struct {
 	Id *string `form:"id,omitempty" json:"id,omitempty"`
 }
 
-// GetConfigParams defines parameters for GetConfig.
-type GetConfigParams struct {
-	// Docs Put each key's documentation above it, as comments.
-	Docs *bool `form:"docs,omitempty" json:"docs,omitempty"`
-}
-
 // ListNodesParams defines parameters for ListNodes.
 type ListNodesParams struct {
 	User *string `form:"user,omitempty" json:"user,omitempty"`
@@ -348,6 +322,14 @@ type BackfillNodeIPsParams struct {
 type RegisterNodeParams struct {
 	User *string `form:"user,omitempty" json:"user,omitempty"`
 	Key  *string `form:"key,omitempty" json:"key,omitempty"`
+}
+
+// ExpireNodeParams defines parameters for ExpireNode.
+type ExpireNodeParams struct {
+	Expiry *time.Time `form:"expiry,omitempty" json:"expiry,omitempty"`
+
+	// DisableExpiry When true, sets expiry to null (node will never expire).
+	DisableExpiry *bool `form:"disableExpiry,omitempty" json:"disableExpiry,omitempty"`
 }
 
 // DeletePreAuthKeyParams defines parameters for DeletePreAuthKey.
@@ -403,6 +385,1085 @@ type ExpirePreAuthKeyJSONRequestBody = ExpirePreAuthKeyRequestBody
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequestBody
+
+// Getter for additional properties for AuthApproveRequestBody. Returns the specified
+// element and whether it was found
+func (a AuthApproveRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for AuthApproveRequestBody
+func (a *AuthApproveRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for AuthApproveRequestBody to handle AdditionalProperties
+func (a *AuthApproveRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["authId"]; found {
+		err = json.Unmarshal(raw, &a.AuthId)
+		if err != nil {
+			return fmt.Errorf("error reading 'authId': %w", err)
+		}
+		delete(object, "authId")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for AuthApproveRequestBody to handle AdditionalProperties
+func (a AuthApproveRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.AuthId != nil {
+		object["authId"], err = json.Marshal(a.AuthId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'authId': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for AuthRegisterRequestBody. Returns the specified
+// element and whether it was found
+func (a AuthRegisterRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for AuthRegisterRequestBody
+func (a *AuthRegisterRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for AuthRegisterRequestBody to handle AdditionalProperties
+func (a *AuthRegisterRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["authId"]; found {
+		err = json.Unmarshal(raw, &a.AuthId)
+		if err != nil {
+			return fmt.Errorf("error reading 'authId': %w", err)
+		}
+		delete(object, "authId")
+	}
+
+	if raw, found := object["user"]; found {
+		err = json.Unmarshal(raw, &a.User)
+		if err != nil {
+			return fmt.Errorf("error reading 'user': %w", err)
+		}
+		delete(object, "user")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for AuthRegisterRequestBody to handle AdditionalProperties
+func (a AuthRegisterRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.AuthId != nil {
+		object["authId"], err = json.Marshal(a.AuthId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'authId': %w", err)
+		}
+	}
+
+	if a.User != nil {
+		object["user"], err = json.Marshal(a.User)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'user': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for AuthRejectRequestBody. Returns the specified
+// element and whether it was found
+func (a AuthRejectRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for AuthRejectRequestBody
+func (a *AuthRejectRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for AuthRejectRequestBody to handle AdditionalProperties
+func (a *AuthRejectRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["authId"]; found {
+		err = json.Unmarshal(raw, &a.AuthId)
+		if err != nil {
+			return fmt.Errorf("error reading 'authId': %w", err)
+		}
+		delete(object, "authId")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for AuthRejectRequestBody to handle AdditionalProperties
+func (a AuthRejectRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.AuthId != nil {
+		object["authId"], err = json.Marshal(a.AuthId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'authId': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for CreateApiKeyRequestBody. Returns the specified
+// element and whether it was found
+func (a CreateApiKeyRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for CreateApiKeyRequestBody
+func (a *CreateApiKeyRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for CreateApiKeyRequestBody to handle AdditionalProperties
+func (a *CreateApiKeyRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["expiration"]; found {
+		err = json.Unmarshal(raw, &a.Expiration)
+		if err != nil {
+			return fmt.Errorf("error reading 'expiration': %w", err)
+		}
+		delete(object, "expiration")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for CreateApiKeyRequestBody to handle AdditionalProperties
+func (a CreateApiKeyRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Expiration != nil {
+		object["expiration"], err = json.Marshal(a.Expiration)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expiration': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for CreatePreAuthKeyRequestBody. Returns the specified
+// element and whether it was found
+func (a CreatePreAuthKeyRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for CreatePreAuthKeyRequestBody
+func (a *CreatePreAuthKeyRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for CreatePreAuthKeyRequestBody to handle AdditionalProperties
+func (a *CreatePreAuthKeyRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["aclTags"]; found {
+		err = json.Unmarshal(raw, &a.AclTags)
+		if err != nil {
+			return fmt.Errorf("error reading 'aclTags': %w", err)
+		}
+		delete(object, "aclTags")
+	}
+
+	if raw, found := object["ephemeral"]; found {
+		err = json.Unmarshal(raw, &a.Ephemeral)
+		if err != nil {
+			return fmt.Errorf("error reading 'ephemeral': %w", err)
+		}
+		delete(object, "ephemeral")
+	}
+
+	if raw, found := object["expiration"]; found {
+		err = json.Unmarshal(raw, &a.Expiration)
+		if err != nil {
+			return fmt.Errorf("error reading 'expiration': %w", err)
+		}
+		delete(object, "expiration")
+	}
+
+	if raw, found := object["reusable"]; found {
+		err = json.Unmarshal(raw, &a.Reusable)
+		if err != nil {
+			return fmt.Errorf("error reading 'reusable': %w", err)
+		}
+		delete(object, "reusable")
+	}
+
+	if raw, found := object["user"]; found {
+		err = json.Unmarshal(raw, &a.User)
+		if err != nil {
+			return fmt.Errorf("error reading 'user': %w", err)
+		}
+		delete(object, "user")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for CreatePreAuthKeyRequestBody to handle AdditionalProperties
+func (a CreatePreAuthKeyRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.AclTags != nil {
+		object["aclTags"], err = json.Marshal(a.AclTags)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'aclTags': %w", err)
+		}
+	}
+
+	if a.Ephemeral != nil {
+		object["ephemeral"], err = json.Marshal(a.Ephemeral)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'ephemeral': %w", err)
+		}
+	}
+
+	if a.Expiration != nil {
+		object["expiration"], err = json.Marshal(a.Expiration)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expiration': %w", err)
+		}
+	}
+
+	if a.Reusable != nil {
+		object["reusable"], err = json.Marshal(a.Reusable)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'reusable': %w", err)
+		}
+	}
+
+	if a.User != nil {
+		object["user"], err = json.Marshal(a.User)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'user': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for CreateUserRequestBody. Returns the specified
+// element and whether it was found
+func (a CreateUserRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for CreateUserRequestBody
+func (a *CreateUserRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for CreateUserRequestBody to handle AdditionalProperties
+func (a *CreateUserRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["displayName"]; found {
+		err = json.Unmarshal(raw, &a.DisplayName)
+		if err != nil {
+			return fmt.Errorf("error reading 'displayName': %w", err)
+		}
+		delete(object, "displayName")
+	}
+
+	if raw, found := object["email"]; found {
+		err = json.Unmarshal(raw, &a.Email)
+		if err != nil {
+			return fmt.Errorf("error reading 'email': %w", err)
+		}
+		delete(object, "email")
+	}
+
+	if raw, found := object["name"]; found {
+		err = json.Unmarshal(raw, &a.Name)
+		if err != nil {
+			return fmt.Errorf("error reading 'name': %w", err)
+		}
+		delete(object, "name")
+	}
+
+	if raw, found := object["pictureUrl"]; found {
+		err = json.Unmarshal(raw, &a.PictureUrl)
+		if err != nil {
+			return fmt.Errorf("error reading 'pictureUrl': %w", err)
+		}
+		delete(object, "pictureUrl")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for CreateUserRequestBody to handle AdditionalProperties
+func (a CreateUserRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.DisplayName != nil {
+		object["displayName"], err = json.Marshal(a.DisplayName)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'displayName': %w", err)
+		}
+	}
+
+	if a.Email != nil {
+		object["email"], err = json.Marshal(a.Email)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'email': %w", err)
+		}
+	}
+
+	if a.Name != nil {
+		object["name"], err = json.Marshal(a.Name)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'name': %w", err)
+		}
+	}
+
+	if a.PictureUrl != nil {
+		object["pictureUrl"], err = json.Marshal(a.PictureUrl)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'pictureUrl': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for DebugCreateNodeRequestBody. Returns the specified
+// element and whether it was found
+func (a DebugCreateNodeRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for DebugCreateNodeRequestBody
+func (a *DebugCreateNodeRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for DebugCreateNodeRequestBody to handle AdditionalProperties
+func (a *DebugCreateNodeRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["key"]; found {
+		err = json.Unmarshal(raw, &a.Key)
+		if err != nil {
+			return fmt.Errorf("error reading 'key': %w", err)
+		}
+		delete(object, "key")
+	}
+
+	if raw, found := object["name"]; found {
+		err = json.Unmarshal(raw, &a.Name)
+		if err != nil {
+			return fmt.Errorf("error reading 'name': %w", err)
+		}
+		delete(object, "name")
+	}
+
+	if raw, found := object["routes"]; found {
+		err = json.Unmarshal(raw, &a.Routes)
+		if err != nil {
+			return fmt.Errorf("error reading 'routes': %w", err)
+		}
+		delete(object, "routes")
+	}
+
+	if raw, found := object["user"]; found {
+		err = json.Unmarshal(raw, &a.User)
+		if err != nil {
+			return fmt.Errorf("error reading 'user': %w", err)
+		}
+		delete(object, "user")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for DebugCreateNodeRequestBody to handle AdditionalProperties
+func (a DebugCreateNodeRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Key != nil {
+		object["key"], err = json.Marshal(a.Key)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'key': %w", err)
+		}
+	}
+
+	if a.Name != nil {
+		object["name"], err = json.Marshal(a.Name)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'name': %w", err)
+		}
+	}
+
+	if a.Routes != nil {
+		object["routes"], err = json.Marshal(a.Routes)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'routes': %w", err)
+		}
+	}
+
+	if a.User != nil {
+		object["user"], err = json.Marshal(a.User)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'user': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for ExpireApiKeyRequestBody. Returns the specified
+// element and whether it was found
+func (a ExpireApiKeyRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for ExpireApiKeyRequestBody
+func (a *ExpireApiKeyRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for ExpireApiKeyRequestBody to handle AdditionalProperties
+func (a *ExpireApiKeyRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["id"]; found {
+		err = json.Unmarshal(raw, &a.Id)
+		if err != nil {
+			return fmt.Errorf("error reading 'id': %w", err)
+		}
+		delete(object, "id")
+	}
+
+	if raw, found := object["prefix"]; found {
+		err = json.Unmarshal(raw, &a.Prefix)
+		if err != nil {
+			return fmt.Errorf("error reading 'prefix': %w", err)
+		}
+		delete(object, "prefix")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for ExpireApiKeyRequestBody to handle AdditionalProperties
+func (a ExpireApiKeyRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Id != nil {
+		object["id"], err = json.Marshal(a.Id)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'id': %w", err)
+		}
+	}
+
+	if a.Prefix != nil {
+		object["prefix"], err = json.Marshal(a.Prefix)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'prefix': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for ExpireNodeRequestBody. Returns the specified
+// element and whether it was found
+func (a ExpireNodeRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for ExpireNodeRequestBody
+func (a *ExpireNodeRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for ExpireNodeRequestBody to handle AdditionalProperties
+func (a *ExpireNodeRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["disableExpiry"]; found {
+		err = json.Unmarshal(raw, &a.DisableExpiry)
+		if err != nil {
+			return fmt.Errorf("error reading 'disableExpiry': %w", err)
+		}
+		delete(object, "disableExpiry")
+	}
+
+	if raw, found := object["expiry"]; found {
+		err = json.Unmarshal(raw, &a.Expiry)
+		if err != nil {
+			return fmt.Errorf("error reading 'expiry': %w", err)
+		}
+		delete(object, "expiry")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for ExpireNodeRequestBody to handle AdditionalProperties
+func (a ExpireNodeRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.DisableExpiry != nil {
+		object["disableExpiry"], err = json.Marshal(a.DisableExpiry)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'disableExpiry': %w", err)
+		}
+	}
+
+	if a.Expiry != nil {
+		object["expiry"], err = json.Marshal(a.Expiry)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'expiry': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for ExpirePreAuthKeyRequestBody. Returns the specified
+// element and whether it was found
+func (a ExpirePreAuthKeyRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for ExpirePreAuthKeyRequestBody
+func (a *ExpirePreAuthKeyRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for ExpirePreAuthKeyRequestBody to handle AdditionalProperties
+func (a *ExpirePreAuthKeyRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["id"]; found {
+		err = json.Unmarshal(raw, &a.Id)
+		if err != nil {
+			return fmt.Errorf("error reading 'id': %w", err)
+		}
+		delete(object, "id")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for ExpirePreAuthKeyRequestBody to handle AdditionalProperties
+func (a ExpirePreAuthKeyRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Id != nil {
+		object["id"], err = json.Marshal(a.Id)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'id': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for PolicyRequestBody. Returns the specified
+// element and whether it was found
+func (a PolicyRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for PolicyRequestBody
+func (a *PolicyRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for PolicyRequestBody to handle AdditionalProperties
+func (a *PolicyRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["policy"]; found {
+		err = json.Unmarshal(raw, &a.Policy)
+		if err != nil {
+			return fmt.Errorf("error reading 'policy': %w", err)
+		}
+		delete(object, "policy")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for PolicyRequestBody to handle AdditionalProperties
+func (a PolicyRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Policy != nil {
+		object["policy"], err = json.Marshal(a.Policy)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'policy': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for SetApprovedRoutesRequestBody. Returns the specified
+// element and whether it was found
+func (a SetApprovedRoutesRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for SetApprovedRoutesRequestBody
+func (a *SetApprovedRoutesRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for SetApprovedRoutesRequestBody to handle AdditionalProperties
+func (a *SetApprovedRoutesRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["routes"]; found {
+		err = json.Unmarshal(raw, &a.Routes)
+		if err != nil {
+			return fmt.Errorf("error reading 'routes': %w", err)
+		}
+		delete(object, "routes")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for SetApprovedRoutesRequestBody to handle AdditionalProperties
+func (a SetApprovedRoutesRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Routes != nil {
+		object["routes"], err = json.Marshal(a.Routes)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'routes': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for SetTagsRequestBody. Returns the specified
+// element and whether it was found
+func (a SetTagsRequestBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for SetTagsRequestBody
+func (a *SetTagsRequestBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for SetTagsRequestBody to handle AdditionalProperties
+func (a *SetTagsRequestBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["tags"]; found {
+		err = json.Unmarshal(raw, &a.Tags)
+		if err != nil {
+			return fmt.Errorf("error reading 'tags': %w", err)
+		}
+		delete(object, "tags")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for SetTagsRequestBody to handle AdditionalProperties
+func (a SetTagsRequestBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Tags != nil {
+		object["tags"], err = json.Marshal(a.Tags)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'tags': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -558,13 +1619,6 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/auth/reject (the `AuthReject` operationId).
 	AuthReject(ctx context.Context, body AuthRejectJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetConfig Get configuration
-	//
-	// The configuration the server runs with, as a YAML configuration file without the client-only `cli` section. Secrets are redacted.
-	//
-	// Corresponds with GET /api/v1/config (the `GetConfig` operationId).
-	GetConfig(ctx context.Context, params *GetConfigParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// DebugCreateNodeWithBody Debug create node
 	//
 	// Takes any type of body and a specified content type.
@@ -630,14 +1684,14 @@ type ClientInterface interface {
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-	ExpireNodeWithBody(ctx context.Context, nodeId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ExpireNodeWithBody(ctx context.Context, nodeId string, params *ExpireNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExpireNode Expire node
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-	ExpireNode(ctx context.Context, nodeId string, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ExpireNode(ctx context.Context, nodeId string, params *ExpireNodeParams, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RenameNode Rename node
 	//
@@ -963,23 +2017,6 @@ func (c *Client) AuthReject(ctx context.Context, body AuthRejectJSONRequestBody,
 	return c.Client.Do(req)
 }
 
-// GetConfig Get configuration
-//
-// The configuration the server runs with, as a YAML configuration file without the client-only `cli` section. Secrets are redacted.
-//
-// Corresponds with GET /api/v1/config (the `GetConfig` operationId).
-func (c *Client) GetConfig(ctx context.Context, params *GetConfigParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetConfigRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // DebugCreateNodeWithBody Debug create node
 //
 // Takes any type of body and a specified content type.
@@ -1145,8 +2182,8 @@ func (c *Client) SetApprovedRoutes(ctx context.Context, nodeId string, body SetA
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-func (c *Client) ExpireNodeWithBody(ctx context.Context, nodeId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewExpireNodeRequestWithBody(c.Server, nodeId, contentType, body)
+func (c *Client) ExpireNodeWithBody(ctx context.Context, nodeId string, params *ExpireNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExpireNodeRequestWithBody(c.Server, nodeId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1162,8 +2199,8 @@ func (c *Client) ExpireNodeWithBody(ctx context.Context, nodeId string, contentT
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-func (c *Client) ExpireNode(ctx context.Context, nodeId string, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewExpireNodeRequest(c.Server, nodeId, body)
+func (c *Client) ExpireNode(ctx context.Context, nodeId string, params *ExpireNodeParams, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExpireNodeRequest(c.Server, nodeId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1775,60 +2812,6 @@ func NewAuthRejectRequestWithBody(server string, contentType string, body io.Rea
 	return req, nil
 }
 
-// NewGetConfigRequest constructs an http.Request for the GetConfig method
-func NewGetConfigRequest(server string, params *GetConfigParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v1/config")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Docs != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "docs", *params.Docs, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewDebugCreateNodeRequest calls the generic DebugCreateNode builder with application/json body
 func NewDebugCreateNodeRequest(server string, body DebugCreateNodeJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2186,18 +3169,18 @@ func NewSetApprovedRoutesRequestWithBody(server string, nodeId string, contentTy
 }
 
 // NewExpireNodeRequest calls the generic ExpireNode builder with application/json body
-func NewExpireNodeRequest(server string, nodeId string, body ExpireNodeJSONRequestBody) (*http.Request, error) {
+func NewExpireNodeRequest(server string, nodeId string, params *ExpireNodeParams, body ExpireNodeJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewExpireNodeRequestWithBody(server, nodeId, "application/json", bodyReader)
+	return NewExpireNodeRequestWithBody(server, nodeId, params, "application/json", bodyReader)
 }
 
 // NewExpireNodeRequestWithBody constructs an http.Request for the ExpireNode method, with any body, and a specified content type
-func NewExpireNodeRequestWithBody(server string, nodeId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewExpireNodeRequestWithBody(server string, nodeId string, params *ExpireNodeParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -2220,6 +3203,45 @@ func NewExpireNodeRequestWithBody(server string, nodeId string, contentType stri
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Expiry != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "expiry", *params.Expiry, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.DisableExpiry != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "disableExpiry", *params.DisableExpiry, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
@@ -2909,15 +3931,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/auth/reject (the `AuthReject` operationId).
 	AuthRejectWithResponse(ctx context.Context, body AuthRejectJSONRequestBody, reqEditors ...RequestEditorFn) (*AuthRejectResponse, error)
 
-	// GetConfigWithResponse Get configuration
-	//
-	// The configuration the server runs with, as a YAML configuration file without the client-only `cli` section. Secrets are redacted.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v1/config (the `GetConfig` operationId).
-	GetConfigWithResponse(ctx context.Context, params *GetConfigParams, reqEditors ...RequestEditorFn) (*GetConfigResponse, error)
-
 	// DebugCreateNodeWithBodyWithResponse Debug create node
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -2995,14 +4008,14 @@ type ClientWithResponsesInterface interface {
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-	ExpireNodeWithBodyWithResponse(ctx context.Context, nodeId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error)
+	ExpireNodeWithBodyWithResponse(ctx context.Context, nodeId string, params *ExpireNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error)
 
 	// ExpireNodeWithResponse Expire node
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-	ExpireNodeWithResponse(ctx context.Context, nodeId string, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error)
+	ExpireNodeWithResponse(ctx context.Context, nodeId string, params *ExpireNodeParams, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error)
 
 	// RenameNodeWithResponse Rename node
 	//
@@ -3147,8 +4160,8 @@ type ListApiKeysResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ListApiKeysOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3156,9 +4169,9 @@ func (r ListApiKeysResponse) GetJSON200() *ListApiKeysOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListApiKeysResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListApiKeysResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3195,8 +4208,8 @@ type CreateApiKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *CreateApiKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3204,9 +4217,9 @@ func (r CreateApiKeyResponse) GetJSON200() *CreateApiKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r CreateApiKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateApiKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3243,8 +4256,8 @@ type ExpireApiKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ExpireApiKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3252,9 +4265,9 @@ func (r ExpireApiKeyResponse) GetJSON200() *ExpireApiKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ExpireApiKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ExpireApiKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3291,8 +4304,8 @@ type DeleteApiKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DeleteApiKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3300,9 +4313,9 @@ func (r DeleteApiKeyResponse) GetJSON200() *DeleteApiKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r DeleteApiKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteApiKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3339,8 +4352,8 @@ type AuthApproveResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *AuthApproveOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3348,9 +4361,9 @@ func (r AuthApproveResponse) GetJSON200() *AuthApproveOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r AuthApproveResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AuthApproveResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3387,8 +4400,8 @@ type AuthRegisterResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *AuthRegisterOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3396,9 +4409,9 @@ func (r AuthRegisterResponse) GetJSON200() *AuthRegisterOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r AuthRegisterResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AuthRegisterResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3435,8 +4448,8 @@ type AuthRejectResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *AuthRejectOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3444,9 +4457,9 @@ func (r AuthRejectResponse) GetJSON200() *AuthRejectOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r AuthRejectResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AuthRejectResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3478,54 +4491,13 @@ func (r AuthRejectResponse) ContentType() string {
 	return ""
 }
 
-type GetConfigResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
-}
-
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r GetConfigResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r GetConfigResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetConfigResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetConfigResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetConfigResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type DebugCreateNodeResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3533,9 +4505,9 @@ func (r DebugCreateNodeResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r DebugCreateNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DebugCreateNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3572,8 +4544,8 @@ type HealthResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *HealthResponseBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3581,9 +4553,9 @@ func (r HealthResponse) GetJSON200() *HealthResponseBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r HealthResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r HealthResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3620,8 +4592,8 @@ type ListNodesResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ListNodesOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3629,9 +4601,9 @@ func (r ListNodesResponse) GetJSON200() *ListNodesOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListNodesResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListNodesResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3668,8 +4640,8 @@ type BackfillNodeIPsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *BackfillNodeIPsOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3677,9 +4649,9 @@ func (r BackfillNodeIPsResponse) GetJSON200() *BackfillNodeIPsOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r BackfillNodeIPsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r BackfillNodeIPsResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3716,8 +4688,8 @@ type RegisterNodeResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3725,9 +4697,9 @@ func (r RegisterNodeResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r RegisterNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RegisterNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3764,8 +4736,8 @@ type DeleteNodeResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DeleteNodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3773,9 +4745,9 @@ func (r DeleteNodeResponse) GetJSON200() *DeleteNodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r DeleteNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3812,8 +4784,8 @@ type GetNodeResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3821,9 +4793,9 @@ func (r GetNodeResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r GetNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3860,8 +4832,8 @@ type SetApprovedRoutesResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3869,9 +4841,9 @@ func (r SetApprovedRoutesResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r SetApprovedRoutesResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetApprovedRoutesResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3908,8 +4880,8 @@ type ExpireNodeResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3917,9 +4889,9 @@ func (r ExpireNodeResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ExpireNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ExpireNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -3956,8 +4928,8 @@ type RenameNodeResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -3965,9 +4937,9 @@ func (r RenameNodeResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r RenameNodeResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RenameNodeResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4004,8 +4976,8 @@ type SetTagsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *NodeOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4013,9 +4985,9 @@ func (r SetTagsResponse) GetJSON200() *NodeOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r SetTagsResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetTagsResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4052,8 +5024,8 @@ type GetPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PolicyResponseBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4061,9 +5033,9 @@ func (r GetPolicyResponse) GetJSON200() *PolicyResponseBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r GetPolicyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetPolicyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4100,8 +5072,8 @@ type SetPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PolicyResponseBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4109,9 +5081,9 @@ func (r SetPolicyResponse) GetJSON200() *PolicyResponseBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r SetPolicyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetPolicyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4148,8 +5120,8 @@ type CheckPolicyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *CheckPolicyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4157,9 +5129,9 @@ func (r CheckPolicyResponse) GetJSON200() *CheckPolicyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r CheckPolicyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CheckPolicyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4196,8 +5168,8 @@ type DeletePreAuthKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DeletePreAuthKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4205,9 +5177,9 @@ func (r DeletePreAuthKeyResponse) GetJSON200() *DeletePreAuthKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r DeletePreAuthKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeletePreAuthKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4244,8 +5216,8 @@ type ListPreAuthKeysResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ListPreAuthKeysOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4253,9 +5225,9 @@ func (r ListPreAuthKeysResponse) GetJSON200() *ListPreAuthKeysOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListPreAuthKeysResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListPreAuthKeysResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4292,8 +5264,8 @@ type CreatePreAuthKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *PreAuthKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4301,9 +5273,9 @@ func (r CreatePreAuthKeyResponse) GetJSON200() *PreAuthKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r CreatePreAuthKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreatePreAuthKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4340,8 +5312,8 @@ type ExpirePreAuthKeyResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ExpirePreAuthKeyOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4349,9 +5321,9 @@ func (r ExpirePreAuthKeyResponse) GetJSON200() *ExpirePreAuthKeyOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ExpirePreAuthKeyResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ExpirePreAuthKeyResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4388,8 +5360,8 @@ type ListUsersResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *ListUsersOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4397,9 +5369,9 @@ func (r ListUsersResponse) GetJSON200() *ListUsersOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListUsersResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListUsersResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4436,8 +5408,10 @@ type CreateUserResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *UserOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Status
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4445,9 +5419,14 @@ func (r CreateUserResponse) GetJSON200() *UserOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r CreateUserResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateUserResponse) GetJSON409() *Status {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateUserResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4484,8 +5463,8 @@ type DeleteUserResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DeleteUserOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4493,9 +5472,9 @@ func (r DeleteUserResponse) GetJSON200() *DeleteUserOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r DeleteUserResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteUserResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4532,8 +5511,10 @@ type RenameUserResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *UserOutputBody
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *ErrorModel
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Status
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Status
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -4541,9 +5522,14 @@ func (r RenameUserResponse) GetJSON200() *UserOutputBody {
 	return r.JSON200
 }
 
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r RenameUserResponse) GetApplicationproblemJSONDefault() *ErrorModel {
-	return r.ApplicationproblemJSONDefault
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RenameUserResponse) GetJSON409() *Status {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RenameUserResponse) GetJSONDefault() *Status {
+	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
@@ -4731,21 +5717,6 @@ func (c *ClientWithResponses) AuthRejectWithResponse(ctx context.Context, body A
 	return ParseAuthRejectResponse(rsp)
 }
 
-// GetConfigWithResponse Get configuration
-//
-// The configuration the server runs with, as a YAML configuration file without the client-only `cli` section. Secrets are redacted.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v1/config (the `GetConfig` operationId).
-func (c *ClientWithResponses) GetConfigWithResponse(ctx context.Context, params *GetConfigParams, reqEditors ...RequestEditorFn) (*GetConfigResponse, error) {
-	rsp, err := c.GetConfig(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetConfigResponse(rsp)
-}
-
 // DebugCreateNodeWithBodyWithResponse Debug create node
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -4883,8 +5854,8 @@ func (c *ClientWithResponses) SetApprovedRoutesWithResponse(ctx context.Context,
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-func (c *ClientWithResponses) ExpireNodeWithBodyWithResponse(ctx context.Context, nodeId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error) {
-	rsp, err := c.ExpireNodeWithBody(ctx, nodeId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) ExpireNodeWithBodyWithResponse(ctx context.Context, nodeId string, params *ExpireNodeParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error) {
+	rsp, err := c.ExpireNodeWithBody(ctx, nodeId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -4896,8 +5867,8 @@ func (c *ClientWithResponses) ExpireNodeWithBodyWithResponse(ctx context.Context
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v1/node/{nodeId}/expire (the `ExpireNode` operationId).
-func (c *ClientWithResponses) ExpireNodeWithResponse(ctx context.Context, nodeId string, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error) {
-	rsp, err := c.ExpireNode(ctx, nodeId, body, reqEditors...)
+func (c *ClientWithResponses) ExpireNodeWithResponse(ctx context.Context, nodeId string, params *ExpireNodeParams, body ExpireNodeJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpireNodeResponse, error) {
+	rsp, err := c.ExpireNode(ctx, nodeId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -5177,11 +6148,11 @@ func ParseListApiKeysResponse(rsp *http.Response) (*ListApiKeysResponse, error) 
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5210,11 +6181,11 @@ func ParseCreateApiKeyResponse(rsp *http.Response) (*CreateApiKeyResponse, error
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5243,11 +6214,11 @@ func ParseExpireApiKeyResponse(rsp *http.Response) (*ExpireApiKeyResponse, error
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5276,11 +6247,11 @@ func ParseDeleteApiKeyResponse(rsp *http.Response) (*DeleteApiKeyResponse, error
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5309,11 +6280,11 @@ func ParseAuthApproveResponse(rsp *http.Response) (*AuthApproveResponse, error) 
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5342,11 +6313,11 @@ func ParseAuthRegisterResponse(rsp *http.Response) (*AuthRegisterResponse, error
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5375,37 +6346,11 @@ func ParseAuthRejectResponse(rsp *http.Response) (*AuthRejectResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetConfigResponse parses an HTTP response from a GetConfigWithResponse call
-func ParseGetConfigResponse(rsp *http.Response) (*GetConfigResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetConfigResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5434,11 +6379,11 @@ func ParseDebugCreateNodeResponse(rsp *http.Response) (*DebugCreateNodeResponse,
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5467,11 +6412,11 @@ func ParseHealthResponse(rsp *http.Response) (*HealthResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5500,11 +6445,11 @@ func ParseListNodesResponse(rsp *http.Response) (*ListNodesResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5533,11 +6478,11 @@ func ParseBackfillNodeIPsResponse(rsp *http.Response) (*BackfillNodeIPsResponse,
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5566,11 +6511,11 @@ func ParseRegisterNodeResponse(rsp *http.Response) (*RegisterNodeResponse, error
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5599,11 +6544,11 @@ func ParseDeleteNodeResponse(rsp *http.Response) (*DeleteNodeResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5632,11 +6577,11 @@ func ParseGetNodeResponse(rsp *http.Response) (*GetNodeResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5665,11 +6610,11 @@ func ParseSetApprovedRoutesResponse(rsp *http.Response) (*SetApprovedRoutesRespo
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5698,11 +6643,11 @@ func ParseExpireNodeResponse(rsp *http.Response) (*ExpireNodeResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5731,11 +6676,11 @@ func ParseRenameNodeResponse(rsp *http.Response) (*RenameNodeResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5764,11 +6709,11 @@ func ParseSetTagsResponse(rsp *http.Response) (*SetTagsResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5797,11 +6742,11 @@ func ParseGetPolicyResponse(rsp *http.Response) (*GetPolicyResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5830,11 +6775,11 @@ func ParseSetPolicyResponse(rsp *http.Response) (*SetPolicyResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5863,11 +6808,11 @@ func ParseCheckPolicyResponse(rsp *http.Response) (*CheckPolicyResponse, error) 
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5896,11 +6841,11 @@ func ParseDeletePreAuthKeyResponse(rsp *http.Response) (*DeletePreAuthKeyRespons
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5929,11 +6874,11 @@ func ParseListPreAuthKeysResponse(rsp *http.Response) (*ListPreAuthKeysResponse,
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5962,11 +6907,11 @@ func ParseCreatePreAuthKeyResponse(rsp *http.Response) (*CreatePreAuthKeyRespons
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -5995,11 +6940,11 @@ func ParseExpirePreAuthKeyResponse(rsp *http.Response) (*ExpirePreAuthKeyRespons
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -6028,11 +6973,11 @@ func ParseListUsersResponse(rsp *http.Response) (*ListUsersResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -6060,12 +7005,19 @@ func ParseCreateUserResponse(rsp *http.Response) (*CreateUserResponse, error) {
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Status
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
 
 	}
 
@@ -6094,11 +7046,11 @@ func ParseDeleteUserResponse(rsp *http.Response) (*DeleteUserResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSONDefault = &dest
 
 	}
 
@@ -6126,12 +7078,19 @@ func ParseRenameUserResponse(rsp *http.Response) (*RenameUserResponse, error) {
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest ErrorModel
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Status
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.ApplicationproblemJSONDefault = &dest
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Status
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
 
 	}
 

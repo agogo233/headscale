@@ -149,7 +149,7 @@ func TestAPIV1AuthApprove(t *testing.T) {
 		h := newAPIV1Harness(t)
 
 		authID := types.MustAuthID()
-		authReq := types.NewAuthRequest()
+		authReq := types.NewSSHCheckAuthRequest(1, 2)
 		require.NoError(t, h.app.state.SetAuthCacheEntry(authID, authReq))
 
 		body := fmt.Appendf(nil, `{"authId":%q}`, authID.String())
@@ -158,8 +158,28 @@ func TestAPIV1AuthApprove(t *testing.T) {
 		require.Equal(t, http.StatusOK, res.status)
 		assert.JSONEq(t, `{}`, string(res.body))
 
-		verdict := <-authReq.WaitForAuth()
+		verdict := authReq.Verdict()
 		assert.True(t, verdict.Accept(), "approve must finish the session with a passing verdict")
+	})
+
+	// A registration is approved by auth register, which makes its node;
+	// finished here it would tell the client to start over.
+	t.Run("registration refused", func(t *testing.T) {
+		h := newAPIV1Harness(t)
+
+		authID := types.MustAuthID()
+		reg := types.NewRegisterAuthRequest(&types.RegistrationData{
+			MachineKey: key.NewMachine().Public(),
+			NodeKey:    key.NewNode().Public(),
+			Hostname:   "pending-login",
+		})
+		require.NoError(t, h.app.state.SetAuthCacheEntry(authID, reg))
+
+		body := fmt.Appendf(nil, `{"authId":%q}`, authID.String())
+		res := h.callHuma(http.MethodPost, "/api/v1/auth/approve", body)
+
+		assertStatus(t, res, http.StatusBadRequest)
+		assert.False(t, reg.IsFinished(), "the registration must stay pending")
 	})
 
 	// Malformed auth_id: AuthApprove returns codes.InvalidArgument → 400.
@@ -193,7 +213,7 @@ func TestAPIV1AuthReject(t *testing.T) {
 		require.Equal(t, http.StatusOK, res.status)
 		assert.JSONEq(t, `{}`, string(res.body))
 
-		verdict := <-authReq.WaitForAuth()
+		verdict := authReq.Verdict()
 		assert.False(t, verdict.Accept(), "reject must finish the session with a failing verdict")
 	})
 
@@ -306,4 +326,37 @@ func TestAPIV1AuthListPending(t *testing.T) {
 		assert.Equal(t, open.String(), got.AuthRequests[0].AuthID)
 		assert.Equal(t, "open-node", got.AuthRequests[0].Hostname)
 	})
+}
+
+// The two endpoints are deliberately asymmetric on a pending node
+// registration: approve refuses it (a registration is approved by auth
+// register, which makes its node) and leaves the login pending, while
+// reject accepts the ID because refusing a login through the API is the
+// feature — the waiting client is told its request was rejected and the
+// session is released, never to be decided again.
+func TestAPIV1AuthApproveRefusesARegistrationThatRejectRefuses(t *testing.T) {
+	h := newAPIV1Harness(t)
+
+	authID := types.MustAuthID()
+	reg := types.NewRegisterAuthRequest(&types.RegistrationData{
+		MachineKey: key.NewMachine().Public(),
+		NodeKey:    key.NewNode().Public(),
+		Hostname:   "pending-login",
+	})
+	require.NoError(t, h.app.state.SetAuthCacheEntry(authID, reg))
+
+	body := fmt.Appendf(nil, `{"authId":%q}`, authID.String())
+
+	res := h.callHuma(http.MethodPost, "/api/v1/auth/approve", body)
+	assertStatus(t, res, http.StatusBadRequest)
+	assert.False(t, reg.IsFinished(), "approve must leave the registration pending")
+
+	res = h.callHuma(http.MethodPost, "/api/v1/auth/reject", body)
+	require.Equal(t, http.StatusOK, res.status)
+
+	verdict := reg.Verdict()
+	assert.False(t, verdict.Accept(), "reject must tell the waiting client its login was refused")
+
+	_, pending := h.app.state.GetAuthCacheEntry(authID)
+	assert.False(t, pending, "the rejected session must be released")
 }
