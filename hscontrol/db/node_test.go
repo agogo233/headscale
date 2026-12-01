@@ -757,7 +757,7 @@ func TestListNodes(t *testing.T) {
 }
 
 func TestNodeSetIPv4(t *testing.T) {
-	db, err := newSQLiteTestDB()
+	db, err := newSQLiteTestDB(t)
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -781,7 +781,7 @@ func TestNodeSetIPv4(t *testing.T) {
 }
 
 func TestNodeSetIPs(t *testing.T) {
-	db, err := newSQLiteTestDB()
+	db, err := newSQLiteTestDB(t)
 	require.NoError(t, err)
 	defer db.Close()
 
