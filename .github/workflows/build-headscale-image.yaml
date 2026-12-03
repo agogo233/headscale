@@ -38,6 +38,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Set CONTAINER_NAME
+        run: |
+          echo "CONTAINER_NAME=$(echo "${{ github.event.repository.name }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -58,3 +62,11 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: 清理未打标签的旧镜像版本
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ env.CONTAINER_NAME }}
+          package-type: "container"
+          min-versions-to-keep: 3
+          delete-only-untagged-versions: "true"
