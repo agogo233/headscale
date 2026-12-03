@@ -1,0 +1,35 @@
+name: Cleanup GHCR old sha versions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 清理纯 sha 旧版本
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PKG="headscale"
+          REPO="${{ github.repository }}"
+          versions="$(curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/packages/container/${PKG}/versions?per_page=100")"
+          echo "$versions" | jq -r '
+            .[] |
+            select((.metadata.container.tags // []) | length > 0) |
+            select(([.["metadata"].container.tags[]] | all(test("^[0-9a-f]{7,40}$")))) |
+            [.id, .created_at, (.metadata.container.tags|join(","))] | @tsv
+          ' | sort -k2,2r | tail -n +4 | while IFS=$'\t' read -r id created tags; do
+            echo "delete version $id ($tags)"
+            curl -fsS -X DELETE -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPO}/packages/container/${PKG}/versions/${id}" \
+              || echo "  delete failed for $id"
+          done
