@@ -17,10 +17,21 @@ jobs:
         run: |
           set -euo pipefail
           PKG="headscale"
+          OWNER="${{ github.repository_owner }}"
           REPO="${{ github.repository }}"
-          versions="$(curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${REPO}/packages/container/${PKG}/versions?per_page=100")"
+          base="https://api.github.com"
+          # 用户级包挂 /users/{owner}，仓库级包挂 /repos/{owner}/{repo}；先试 user 级，404 再回退 repo 级
+          versions=""
+          for scope in "users/${OWNER}" "repos/${REPO}"; do
+            if versions="$(curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "${base}/${scope}/packages/container/${PKG}/versions?per_page=100")"; then
+              API_SCOPE="${scope}"
+              break
+            fi
+          done
+          test -n "$versions" || { echo "无法列出包 ${PKG} 版本（user/repo 级均失败）"; exit 1; }
+          echo "包作用域: ${API_SCOPE}"
           echo "$versions" | jq -r '
             .[] |
             select((.metadata.container.tags // []) | length > 0) |
@@ -30,6 +41,6 @@ jobs:
             echo "delete version $id ($tags)"
             curl -fsS -X DELETE -H "Authorization: Bearer ${GITHUB_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${REPO}/packages/container/${PKG}/versions/${id}" \
+              "${base}/${API_SCOPE}/packages/container/${PKG}/versions/${id}" \
               || echo "  delete failed for $id"
           done
