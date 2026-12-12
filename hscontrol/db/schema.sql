@@ -61,6 +61,9 @@ CREATE TABLE credentials(
   expiration datetime,
   revoked datetime,
   created_by_token numeric DEFAULT false,
+  created_by_user_id integer,
+  first_used datetime,
+  preapproved numeric NOT NULL DEFAULT false,
 
   CONSTRAINT fk_credentials_user FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT chk_credentials_hash CHECK(hash IS NOT NULL OR revoked IS NOT NULL),
@@ -86,6 +89,7 @@ CREATE TABLE nodes(
   -- Only set for user-owned nodes (no tags).
   user_id integer,
   register_method text,
+  created_by_user_id integer,
   tags text,
   auth_key_id integer,
   ephemeral numeric DEFAULT false,
@@ -94,6 +98,7 @@ CREATE TABLE nodes(
   key_expiry_disabled numeric DEFAULT false,
   approved_routes text,
   auto_approved_routes text,
+  approved numeric NOT NULL DEFAULT false,
 
   created_at datetime,
   updated_at datetime,
@@ -103,6 +108,7 @@ CREATE TABLE nodes(
   CONSTRAINT fk_nodes_auth_key FOREIGN KEY(auth_key_id) REFERENCES credentials(id)
 );
 CREATE INDEX idx_nodes_auth_key_id ON nodes(auth_key_id);
+CREATE INDEX idx_nodes_machine_key ON nodes(machine_key);
 
 CREATE TABLE policies(
   id integer PRIMARY KEY AUTOINCREMENT,

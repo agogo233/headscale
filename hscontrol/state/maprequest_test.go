@@ -1151,7 +1151,7 @@ func benchMapRequestSetup(b *testing.B, n int) (*State, types.NodeID) {
 	dbPath := b.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(b.Context(), cfg)
 	require.NoError(b, err)
 
 	users := make([]*types.User, 10)
@@ -1187,19 +1187,19 @@ func benchMapRequestSetup(b *testing.B, n int) (*State, types.NodeID) {
 
 	require.NoError(b, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(b.Context(), cfg)
 	require.NoError(b, err)
 	b.Cleanup(func() { _ = s.Close() })
 
 	target, ok := s.GetNodeByID(targetID)
 	require.True(b, ok)
 	require.False(b, target.IsTagged(), "target must be plain")
-	require.Empty(b, target.AnnouncedRoutes(), "target must be plain")
+	require.Empty(b, target.AnnouncedRoutes().AsSlice(), "target must be plain")
 
 	routers := 0
 
 	for _, nv := range s.ListNodes().All() {
-		if len(nv.AnnouncedRoutes()) > 0 {
+		if nv.AnnouncedRoutes().Len() > 0 {
 			routers++
 		}
 	}
@@ -1273,7 +1273,7 @@ func newAutoApproveTestState(
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("aa-user")
@@ -1291,7 +1291,7 @@ func newAutoApproveTestState(
 
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 

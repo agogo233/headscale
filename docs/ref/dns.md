@@ -3,6 +3,73 @@
 Headscale supports [most DNS features](../about/features.md) from Tailscale. DNS related settings can be configured
 within the `dns` section of the [configuration file](configuration.md).
 
+## DNS-01 challenge provider
+
+Headscale uses `dns.challenge.provider` to publish ACME DNS-01 challenge records for
+[node certificates](configuration-options.md#dns.certificates.enabled). The provider settings are listed in the
+[configuration reference](configuration-options.md#dns.challenge.provider).
+
+### Google Cloud DNS
+
+The `googleclouddns` provider uses a public managed zone in the Google Cloud project named by `gcp_project`:
+
+```yaml
+server_url: https://headscale.example.com
+
+dns:
+  magic_dns: true
+  base_domain: rex.example.com
+  certificates:
+    enabled: true
+  challenge:
+    provider:
+      name: googleclouddns
+      gcp_project: dns-project
+```
+
+Delegate `rex.example.com` to the public managed zone's authoritative nameservers before requesting certificates.
+The zone must match `dns.certificates.zone`, which defaults to `dns.base_domain`.
+
+By default, the provider uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials).
+On Google Cloud, prefer an attached service account or workload identity instead of a downloaded service-account key.
+The identity needs permission to list managed zones in `gcp_project` and to read, create, update and delete record sets
+in the certificate zone. Limit write access to that zone; do not grant project-wide DNS administration merely for
+certificate challenges. See [Cloud DNS access control](https://cloud.google.com/dns/docs/access-control).
+
+If a credential file is necessary, `gcp_application_default` is the **path** to that file, not its JSON contents:
+
+```yaml
+dns:
+  challenge:
+    provider:
+      name: googleclouddns
+      gcp_project: dns-project
+      gcp_application_default: /run/credentials/google.json
+```
+
+Do not prefix the credential path with `file:`: Headscale resolves `file:` values to their contents, while this
+provider expects a filename. Keep credentials out of the configuration file and version control.
+
+### OVH
+
+The `ovh` provider writes challenge records through the OVH API, then refreshes the zone so that they are published.
+`endpoint` is the API region, such as `ovh-eu`, `ovh-ca` or `ovh-us`:
+
+```yaml
+dns:
+  challenge:
+    provider:
+      name: ovh
+      endpoint: ovh-eu
+      application_key: "file:/run/secrets/ovh-application-key"
+      application_secret: "file:/run/secrets/ovh-application-secret"
+      consumer_key: "file:/run/secrets/ovh-consumer-key"
+```
+
+Create the keys at [createToken](https://eu.api.ovh.com/createToken/) (or the page of your region), with the consumer
+key limited to the certificate zone: `GET`, `POST` and `DELETE` on `/domain/zone/example.com/*`. A setting left unset
+falls back to `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET` or `OVH_CONSUMER_KEY`.
+
 ## Setting extra DNS records
 
 Headscale allows to set extra DNS records which are made available via
@@ -188,3 +255,23 @@ its own registration:
     - A node without a registration gets no certificate.
     - A single account (`username`, `password`, `subdomain` and `server_url` instead of `config`) only serves
       Headscale's own certificate. Headscale refuses to start if it is used together with `dns.certificates.enabled`.
+
+### Porkbun
+
+1. Create an API key in the Porkbun [API access](https://porkbun.com/account/api) settings. Note the API key and the
+   secret key.
+
+1. Turn on _API Access_ for the domain under _Domain Management_. Porkbun keeps it off for every domain by default.
+
+1. Add both keys to the provider:
+
+    ```yaml title="config.yaml"
+    dns:
+      challenge:
+        provider:
+          name: porkbun
+          api_key: "file:${CREDENTIALS_DIRECTORY}/porkbun-api-key"
+          api_secret_key: "file:${CREDENTIALS_DIRECTORY}/porkbun-api-secret-key"
+    ```
+
+The keys are valid for every domain in the account that has API access turned on.

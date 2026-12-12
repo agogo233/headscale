@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -172,9 +173,13 @@ func (m *mapSession) serve() {
 func (m *mapSession) serveLongPoll() {
 	m.log.Trace().Caller().Msg("long poll session started")
 
-	// Add/Done must precede cleanup: LIFO defers make shutdown's Wait cover Disconnect.
-	m.h.clientStreamsOpen.Add(1)
-	defer m.h.clientStreamsOpen.Done()
+	// add/done must precede cleanup: LIFO defers make shutdown's wait cover Disconnect.
+	if !m.h.clientStreams.add() {
+		http.Error(m.w, "server shutting down", http.StatusServiceUnavailable)
+
+		return
+	}
+	defer m.h.clientStreams.done()
 
 	// connectGen is set by [state.State.Connect] below and captured by the deferred cleanup closure.
 	// Each Connect acquires one live session in state; the cleanup must release
@@ -455,4 +460,51 @@ func writeMapResponse(w http.ResponseWriter, compress string, flush bool, msg *t
 
 var keepAlive = tailcfg.MapResponse{
 	KeepAlive: true,
+}
+
+// sessions counts the open map sessions so shutdown can wait for them. Once
+// closed it refuses new ones: a late request on a Noise tunnel that outlived
+// the HTTP server cannot race wait, or write state after it closed.
+type sessions struct {
+	mu     sync.Mutex
+	closed bool
+	open   sync.WaitGroup
+}
+
+func (s *sessions) add() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return false
+	}
+
+	s.open.Add(1)
+
+	return true
+}
+
+func (s *sessions) done() { s.open.Done() }
+
+func (s *sessions) close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+}
+
+// wait waits for the open sessions until ctx ends, and logs when it ends
+// first: a session past the deadline may fail to save its last state.
+func (s *sessions) wait(ctx context.Context) {
+	done := make(chan struct{})
+
+	go func() {
+		s.open.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+		log.Warn().Msg("map sessions still open at the shutdown deadline; closing state anyway")
+	}
 }

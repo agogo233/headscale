@@ -1,3 +1,5 @@
+// TODO(0.33): remove with /api/v1.
+
 package apiv1
 
 import (
@@ -372,14 +374,19 @@ func registerNodeReadOps(api huma.API, b Backend) {
 		Tags:        []string{"Nodes"},
 		Security:    bearerAuth,
 	}, func(ctx context.Context, in *listNodesInput) (*listNodesOutput, error) {
-		nodes := b.State.ListNodes()
+		// One snapshot, so a failover mid-list cannot show a prefix under
+		// two routers or none.
+		snap := b.State.NodeSnapshot()
+
+		nodes := snap.ListNodes()
+
 		if in.User != "" {
 			user, err := b.State.GetUserByName(in.User)
 			if err != nil {
 				return nil, mapError("listing nodes", err)
 			}
 
-			nodes = b.State.ListNodesByUser(types.UserID(user.ID))
+			nodes = snap.ListNodesByUser(types.UserID(user.ID))
 		}
 
 		out := &listNodesOutput{}
@@ -397,7 +404,7 @@ func registerNodeReadOps(api huma.API, b Backend) {
 
 			// SubnetRoutes is the routes actively served, exit routes included.
 			n.SubnetRoutes = util.PrefixesToString(
-				append(b.State.GetNodePrimaryRoutes(node.ID()), node.ExitRoutes()...),
+				append(snap.PrimaryRoutesForNode(node.ID()), node.ExitRoutes()...),
 			)
 
 			out.Body.Nodes[i] = n
@@ -736,8 +743,10 @@ func registerNodeAdminOps(api huma.API, b Backend) {
 			return nil, err
 		}
 
-		node, nodeChange, err := b.State.HandleNodeFromAuthPath(
+		node, _, nodeChange, err := b.State.HandleNodeFromAuthPathBy(
+			ctx,
 			registrationID,
+			nil,
 			types.UserID(user.ID),
 			nil,
 			util.RegisterMethodCLI,
@@ -755,6 +764,7 @@ func registerNodeAdminOps(api huma.API, b Backend) {
 		return out, nil
 	})
 
+	// TODO(0.33): remove with /api/v1. No CLI calls it since 0.30.
 	huma.Register(api, huma.Operation{
 		OperationID: "backfillNodeIPs",
 		Method:      http.MethodPost,
@@ -860,8 +870,8 @@ func nodeFromView(view types.NodeView) Node {
 		GivenName:       view.GivenName(),
 		Online:          view.IsOnline().Valid() && view.IsOnline().Get(),
 		Ephemeral:       view.IsEphemeral(),
-		ApprovedRoutes:  nonNilStrings(util.PrefixesToString(view.ApprovedRoutes().AsSlice())),
-		AvailableRoutes: nonNilStrings(util.PrefixesToString(view.AnnouncedRoutes())),
+		ApprovedRoutes:  nonNilStrings(util.PrefixViewToString(view.ApprovedRoutes())),
+		AvailableRoutes: nonNilStrings(util.PrefixViewToString(view.AnnouncedRoutes())),
 		SubnetRoutes:    []string{},
 		Tags:            nonNilStrings(view.Tags().AsSlice()),
 	}

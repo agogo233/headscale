@@ -32,8 +32,8 @@ unix_socket_permission: "0770"
 # `ip:publicAddress` posture attribute.
 trusted_proxies: []
 
-# Skips the check for a newer headscale release that commands make at start.
-disable_check_updates: false
+# Checks for a newer headscale release when `serve` and `version` start.
+check_updates: true
 
 # The Noise protocol (TS2021) clients connect over.
 noise:
@@ -83,6 +83,10 @@ log:
 
 # Covers node key expiry, ephemeral nodes and subnet routes.
 node:
+  # Makes each new device wait for an administrator's approval before it joins
+  # the tailnet. Devices registered by hand or with a pre-approved auth key are
+  # approved at once.
+  device_approval: false
   # The key expiry given to a node that registers without one, whatever the
   # method (auth key, CLI, web, OIDC). An expiry the client asks for,
   # `oidc.use_expiry_from_token` and an admin's `headscale nodes expire` still
@@ -111,13 +115,12 @@ node:
       # unhealthy; at least 1s and less than `node.routes.ha.probe_interval`.
       probe_timeout: 5s
 
-# Covers the cleanup of revoked pre-auth keys. See [Pre authenticated
-# key](https://headscale.net/stable/ref/registration/#pre-authenticated-key).
-preauth_keys:
-  # How long a revoked pre-auth key or OAuth client is kept retrievable before
-  # the background collector hard-deletes it. Keys still backing a node are kept
-  # until the node is deleted. A zero or negative duration disables the
-  # collector.
+# Covers the removal of revoked auth keys, API keys and OAuth clients.
+credentials:
+  # How long a revoked auth key, API key or OAuth client is kept readable, with
+  # its state revoked, before an hourly job removes it. An auth key that a node
+  # still refers to is kept until the node is deleted. A zero or negative
+  # duration keeps revoked records for ever.
   revoked_retention: 168h
 
 # The DERP map: the relay servers clients use when they cannot connect directly,
@@ -150,16 +153,15 @@ derp:
     # file is created with a new key. It must differ from
     # `noise.private_key_path`.
     private_key_path: ""
-    # The server's public IPv4 address, published in the DERP map so clients
-    # reach it without DNS. Empty publishes none.
+    # The server's public IPv4 address. Clients connect to it instead of
+    # resolving the `server_url` hostname. Empty leaves them to DNS.
     ipv4: ""
-    # The server's public IPv6 address, published in the DERP map so clients
-    # reach it without DNS. Empty publishes none.
+    # The server's public IPv6 address, used like `derp.server.ipv4`.
     ipv6: ""
     # Adds the embedded server's region to the DERP map. When it is false and
     # `derp.server.enabled` is true, `derp.paths` is required: write the region
     # there yourself.
-    automatically_add_embedded_derp_region: true
+    add_region_to_map: true
   # DERP maps in JSON to fetch. One that fails to load is logged and skipped;
   # startup fails only when no region remains. The default is Tailscale's map:
   # headscale fetches it from Tailscale and clients relay through Tailscale's
@@ -170,11 +172,9 @@ derp:
   # Tailscale JSON as `.json` or `.hujson`, both accepting comments and trailing
   # commas.
   paths: []
-  # Reloads `derp.urls` and `derp.paths` every `derp.update_frequency`.
-  auto_update_enabled: true
-  # How often `derp.auto_update_enabled` reloads the DERP map. Zero disables
+  # How often `derp.urls` and `derp.paths` are reloaded. Zero disables
   # reloading.
-  update_frequency: 3h
+  refresh_interval: 3h
 
 # Where headscale stores nodes, users and keys. SQLite is recommended;
 # PostgreSQL is supported for legacy deployments only. `database.sqlite` is read
@@ -232,8 +232,9 @@ database:
     # The user to connect as.
     user: ""
     # The password, or `file:<path>` to read it from a file, read only when
-    # `database.type` is `postgres`. `/debug/config` shows a literal password as
-    # `<redacted>` and a `file:` reference as written.
+    # `database.type` is `postgres`. `headscale generate config --running` and
+    # `/debug/config` show a literal password as `<redacted>` and a `file:`
+    # reference as written.
     pass: ""
     # The TLS mode: `true` keeps the driver's default `sslmode`, `false`
     # disables TLS, any other value is passed as `sslmode` (`require`,
@@ -315,9 +316,9 @@ dns:
     # other keys are its settings. Keys are lowercased on load, at every depth;
     # two that differ only in case are an error. Any setting may be
     # `file:<path>` to read it from a file; a non-string one, such as acme-dns
-    # `config`, is the JSON in it. `/debug/config` shows `name` and `file:`
-    # references; every other setting is `<redacted>`, as any may be a
-    # credential. See [DNS-01 challenge
+    # `config`, is the JSON in it. `headscale generate config --running` and
+    # `/debug/config` show `name` and `file:` references; every other setting is
+    # `<redacted>`, as any may be a credential. See [DNS-01 challenge
     # provider](https://headscale.net/stable/ref/dns/#dns-01-challenge-provider)
     # to set a provider up, acme-dns included, and to set it from environment
     # variables.
@@ -344,7 +345,7 @@ tls:
     challenge_type: HTTP-01
     # The host:port serving HTTP-01 challenges; the port may be a name, as in
     # `:http` for port 80. Other requests to it are redirected to `server_url`.
-    http_listen: :http
+    http_listen_addr: :http
     # The CA's ACME directory. Empty uses Let's Encrypt.
     url: ""
     # The contact address registered with the CA.
@@ -358,15 +359,16 @@ tls:
 # Connect](https://headscale.net/stable/ref/oidc/).
 oidc:
   # Stops startup when the provider cannot be reached. False starts without
-  # OIDC, with CLI-based registration.
-  only_start_if_oidc_is_available: true
+  # OIDC, with CLI-based registration, until the next restart.
+  require_provider_at_startup: true
   # The provider's issuer URL. Setting it turns OIDC on.
   issuer: ""
   # The client ID from the provider; required when `oidc.issuer` is set.
   client_id: ""
   # The client secret from the provider, or `file:<path>` to read it from a
-  # file; required when `oidc.issuer` is set. `/debug/config` shows a literal
-  # secret as `<redacted>` and a `file:` reference as written.
+  # file; required when `oidc.issuer` is set. `headscale generate config
+  # --running` and `/debug/config` show a literal secret as `<redacted>` and a
+  # `file:` reference as written.
   client_secret: ""
   # The scopes requested; include `openid`.
   scope:
@@ -379,15 +381,15 @@ oidc:
   # Admits only users whose email domain is listed. Empty admits any domain.
   allowed_domains: []
   # Admits only users whose email address is listed. Empty admits any user.
-  allowed_users: []
+  allowed_emails: []
   # Admits only members of at least one listed group, from the provider's
   # `groups` claim: UserInfo first, the ID token as fallback. Empty admits any
   # group.
   allowed_groups: []
   # Trusts an email only when the provider marks it verified: an unverified one
-  # fails `oidc.allowed_domains` and `oidc.allowed_users` and is not copied to
+  # fails `oidc.allowed_domains` and `oidc.allowed_emails` and is not copied to
   # the user. Turn it off for a provider that does not send `email_verified`.
-  email_verified_required: true
+  require_verified_email: true
   # Expires an OIDC-registered node with its token, instead of `node.expiry`.
   # Tokens are often short-lived, forcing frequent logins.
   use_expiry_from_token: false
@@ -420,6 +422,13 @@ auto_update:
   # Clients store the default they first see, so a later change reaches only new
   # clients.
   enabled: false
+  # Reads the newest stable Tailscale client from
+  # https://pkgs.tailscale.com/stable/?mode=json at start and every six hours,
+  # for the `updateAvailable` of a node in the API. Set it to false for a server
+  # that must not call out, or that cannot reach the internet; `updateAvailable`
+  # is then always false. `check_updates` is about Headscale's own version and
+  # does not change it.
+  check_client_versions: true
 
 # [tailsql](https://github.com/tailscale/tailsql), a read-only SQL web UI over
 # the headscale database, served as the node `tailsql` with `tag:tailsql` on
@@ -453,6 +462,17 @@ cli:
   timeout: 5s
   # Skips TLS certificate verification of `cli.address`.
   insecure: false
+
+# Covers the HTTP APIs the server answers. See
+# [API](https://headscale.net/stable/ref/api/).
+api:
+  # Which web pages in a browser may call the API.
+  cors:
+    # The origins, `scheme://host[:port]`, whose pages may call
+    # `/api/headscale/v0` and `/api/v2` from a browser. Empty sends no CORS
+    # headers. `*` is not accepted: this is an admin API. `/api/v1` never sends
+    # CORS headers.
+    allowed_origins: []
 
 # Holds performance settings that rarely need changing.
 tuning:

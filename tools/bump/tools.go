@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,69 +34,6 @@ var (
 	providerPin   = regexp.MustCompile(`(?m)^(var terraformProviderVersions = \[\]string\{)([^}]*)\}`)
 	quotedVersion = regexp.MustCompile(`"([^"]+)"`)
 )
-
-// applyOapiCodegen moves the generator pin in the Makefile. The generate area
-// reads the pin back out of the Makefile, so the clients are regenerated with
-// whatever this lands on.
-func applyOapiCodegen(ctx context.Context, r *repo) (change, error) {
-	have, err := oapiVersion(r)
-	if err != nil {
-		return change{}, err
-	}
-
-	want, err := latestVersion(ctx, "github.com/oapi-codegen/oapi-codegen/v2", have)
-	if err != nil {
-		return change{}, err
-	}
-
-	if want == have {
-		return change{Empty: true}, nil
-	}
-
-	content, err := r.readFile("Makefile")
-	if err != nil {
-		return change{}, err
-	}
-
-	// Both invocations carry the pin; leaving one behind would generate the
-	// two clients with different tools.
-	updated := strings.ReplaceAll(content,
-		"oapi-codegen/v2/cmd/oapi-codegen@"+have,
-		"oapi-codegen/v2/cmd/oapi-codegen@"+want)
-
-	err = r.writeFile("Makefile", updated)
-	if err != nil {
-		return change{}, err
-	}
-
-	return change{
-		Summary: fmt.Sprintf("oapi-codegen %s to %s", have, want),
-		Detail:  []string{fmt.Sprintf("Makefile oapi-codegen %s -> %s", have, want)},
-	}, nil
-}
-
-// gateOapiCodegen asserts no invocation kept the old pin.
-func gateOapiCodegen(_ context.Context, r *repo) error {
-	content, err := r.readFile("Makefile")
-	if err != nil {
-		return err
-	}
-
-	version, err := oapiVersion(r)
-	if err != nil {
-		return err
-	}
-
-	want := strings.Count(content, "oapi-codegen/v2/cmd/oapi-codegen@")
-
-	got := strings.Count(content, "oapi-codegen/v2/cmd/oapi-codegen@"+version)
-	if got != want {
-		return fmt.Errorf("%w: %d of %d oapi-codegen invocations use %s",
-			errNoMatchingTag, got, want, version)
-	}
-
-	return nil
-}
 
 // applyPreCommit moves the only external hook revision. Every other hook in the
 // config is language: system and follows the devShell.
@@ -327,12 +264,6 @@ func applyProviders(ctx context.Context, r *repo) (change, error) {
 
 func toolAreas() []area {
 	return []area{
-		{
-			Name:    "tools:oapi-codegen",
-			Apply:   applyOapiCodegen,
-			Gate:    gateOapiCodegen,
-			Message: func(c change) string { return "Makefile: bump " + c.Summary },
-		},
 		{
 			Name:    "tools:pre-commit",
 			Apply:   applyPreCommit,

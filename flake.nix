@@ -1,37 +1,37 @@
 {
   description = "headscale - Open Source Tailscale Control server";
 
+  # Pins live in .tack/pins.toml; `tack update` moves them. These placeholders
+  # only let a plain flake `follows` a pin (manic-systems/tack#260).
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    # shortcut: Go 1.27.4 reached the release branch before staging-next
-    # landed it in unstable; drop this input once unstable's go_latest has it.
-    nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
-    flake-utils.url = "github:numtide/flake-utils";
-    # Reusable Go flake checks (build/test/lint/format); CI runs them via
-    # `nix build .#checks.<system>.<name>` instead of bespoke per-tool steps.
-    flake-checks.url = "github:kradalby/flake-checks";
-    flake-checks.inputs.nixpkgs.follows = "nixpkgs";
+    empty = {
+      url = "file+https://raw.githubusercontent.com/NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356/nixos/tests/empty-file";
+      flake = false;
+    };
+    nixpkgs.follows = "empty";
+    go.follows = "empty";
+    flake-utils.follows = "empty";
   };
 
   outputs =
-    {
-      self,
-      nixpkgs,
-      nixpkgs-stable,
-      flake-utils,
-      flake-checks,
-      ...
-    }:
+    { self, ... }@args:
     let
-      headscaleVersion = self.shortRev or self.dirtyShortRev;
-      commitHash = self.rev or self.dirtyRev;
+      inputs = (import ./.tack) {
+        overrides = args.tackOverrides or { };
+        flakeInputs = args;
+      };
+      inherit (inputs) nixpkgs flake-utils kranix;
+      kn = kranix.lib;
+      # The one build of headscale, on whichever nixpkgs it is given, so the
+      # overlay, packages, module default and checks are one derivation.
+      callApp = pkgs: kn.callGoApp pkgs inputs.go ./package.nix { };
     in
     {
       # NixOS module
       nixosModules = rec {
         # Defaults the package to this flake's: the pre-switch checks need
         # `headscale check`. Priority 1001 sits just below mkDefault, so a
-        # user's mkDefault wins instead of conflicting. The overlay, not
+        # user's mkDefault wins instead of conflicting. The host's pkgs, not
         # self.packages, so every system nixpkgs supports evaluates.
         headscale =
           { lib, pkgs, ... }:
@@ -40,7 +40,7 @@
             key = "${toString ./flake.nix}#nixosModules.headscale";
             _file = "${toString ./flake.nix}#nixosModules.headscale";
             imports = [ ./nix/module.nix ];
-            services.headscale.package = lib.mkOverride 1001 (self.overlays.default pkgs pkgs).headscale;
+            services.headscale.package = lib.mkOverride 1001 (callApp pkgs);
           };
         default = headscale;
         # Control node for NixOS VM tests of Tailscale clients, and a peer
@@ -49,106 +49,49 @@
         testkit-peer = ./nix/testkit-peer.nix;
       };
 
-      overlays.default =
-        _: prev:
-        let
-          pkgs = nixpkgs.legacyPackages.${prev.stdenv.hostPlatform.system};
-          go = nixpkgs-stable.legacyPackages.${prev.stdenv.hostPlatform.system}.go_1_27;
-          # Tracks the newest Go in nixpkgs so a Go release bump is a
-          # flake.lock update, not a flake.nix edit.
-          buildGo = pkgs.buildGoLatestModule.override { inherit go; };
-          vendorHash = (builtins.fromJSON (builtins.readFile ./flakehashes.json)).vendor.sri;
-        in
-        {
-          go_latest = go;
-
-          headscale = buildGo {
-            pname = "headscale";
-            version = headscaleVersion;
-            src = pkgs.lib.cleanSource self;
-
-            # Only run unit tests when testing a build
-            checkFlags = [ "-short" ];
-
-            # vendorHash is read from flakehashes.json; refresh via:
-            #   go run ./cmd/vendorhash update
-            inherit vendorHash;
-
-            subPackages = [ "cmd/headscale" ];
-
-            meta = {
-              mainProgram = "headscale";
-            };
-          };
-
-          hi = buildGo {
-            pname = "hi";
-            version = headscaleVersion;
-            src = pkgs.lib.cleanSource self;
-
-            checkFlags = [ "-short" ];
-            inherit vendorHash;
-
-            subPackages = [ "cmd/hi" ];
-          };
-
-          gotestsum = prev.gotestsum.override {
-            buildGoModule = buildGo;
-          };
-
-          gotests = prev.gotests.override {
-            buildGoModule = buildGo;
-          };
-
-          gofumpt = prev.gofumpt.override {
-            buildGoModule = buildGo;
-          };
-
-          # goimports and friends: they parse Go with the parser of the Go
-          # they were built with, so an older one rejects new syntax.
-          gotools = prev.gotools.override {
-            buildGoModule = buildGo;
-            # goimports is wrapped with this go on PATH for module lookups.
-            inherit go;
-          };
-
-          golangci-lint-langserver = prev.golangci-lint-langserver.override {
-            buildGoModule = buildGo;
-          };
+      # Builds with the consumer's nixpkgs; only Go comes from this flake.
+      overlays.default = final: _: {
+        headscale = callApp final;
+        hi = (callApp final).overrideAttrs {
+          pname = "hi";
+          subPackages = [ "cmd/hi" ];
+          meta.mainProgram = "hi";
         };
+      };
     }
     # Explicit: nixpkgs no longer evaluates x86_64-darwin, which
     # eachDefaultSystem still lists.
     // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
-        pkgs = import nixpkgs {
-          overlays = [ self.overlays.default ];
-          inherit system;
-        };
+        pkgs = nixpkgs.legacyPackages.${system};
+        headscale = callApp pkgs;
+        devTools = kn.goDevTools common;
         buildDeps = with pkgs; [
           git
-          go_latest
+          devTools.go
           gnumake
         ];
         devDeps =
           with pkgs;
           buildDeps
           ++ [
-            golangci-lint
+            devTools.golangci-lint
+            devTools.gofumpt
+            devTools.gopls
+            devTools.gotools
+            # Generates tests by parsing Go, so it needs the pinned Go's parser.
+            ((kn.goToolchain pkgs inputs.go).withGo gotests)
             golangci-lint-langserver
+            gotestsum
             prettier
             nixfmt
             goreleaser
             nfpm
-            gotestsum
-            gotests
-            gofumpt
-            gopls
-            gotools
 
             gh
             gh-actions-lock
+            tack
             zizmor
             ksh
             ko
@@ -166,6 +109,9 @@
             python3Packages.mdformat-mkdocs
             prek
 
+            # lints the generated man page, docs/ref/headscale.1
+            mandoc
+
             # 'dot' is needed for pprof graphs
             # go tool pprof -http=: <source>
             graphviz
@@ -180,28 +126,28 @@
         # docker load < result
         headscale-docker = pkgs.dockerTools.buildLayeredImage {
           name = "headscale";
-          tag = headscaleVersion;
+          tag = headscale.version;
           # CA certificates for outbound HTTPS, such as the DERP map.
           contents = [
-            pkgs.headscale
+            headscale
             pkgs.cacert
           ];
-          config.Entrypoint = [ (pkgs.headscale + "/bin/headscale") ];
+          config.Entrypoint = [ (headscale + "/bin/headscale") ];
           config.Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
         };
 
-        # Go flake checks from the flake-checks library. CI gates on
+        # Go flake checks from the kranix library. CI gates on
         # `nix build .#checks.<system>.<name>`; the logic lives here, not in
         # bespoke workflow steps. Linux-only: parts of the tree are
         # Linux-specific and the pure unit subset is validated by CI.
-        fc = flake-checks.lib;
         common = {
           inherit pkgs;
           root = ./.;
           pname = "headscale";
-          version = headscaleVersion;
+          inherit (headscale) version;
           vendorHash = (builtins.fromJSON (builtins.readFile ./flakehashes.json)).vendor.sri;
-          goPkg = pkgs.go_latest;
+          goSource = inputs.go;
+          package = headscale;
           # //go:embed targets and test-read files outside the default whitelist.
           embedDirs = [
             ./hscontrol/assets
@@ -212,10 +158,29 @@
             ./hscontrol/config/testdata
             ./hscontrol/db/testdata
             ./hscontrol/policy/v2/testdata
+            # The corpus of parser edge cases and the fuzz seeds; the lines
+            # of the real-shell Tab job.
+            ./cmdline/command/testdata
+            ./cmd/headscale/cli/testdata
+            # The API v0 document and page of codes, compared with the code.
+            ./docs/ref/api/headscale-v0.yaml
+            ./docs/ref/api/problems.md
+            # The reference page and the man page, compared with the tree.
+            ./docs/ref/cli.md
+            ./docs/ref/headscale.1
+            # The heading MigrationGuide links to (TestMigrationGuideAnchor).
+            ./CHANGELOG.md
           ];
         };
+        # TestKitScripts checks the completion script of each shell it finds
+        # and skips the others; go test hides a skip, so the log names them.
+        kitShellsNote = ''
+          for s in bash zsh fish pwsh; do
+            command -v "$s" >/dev/null || echo "TestKitScripts: no $s here, its completion script is not checked"
+          done
+        '';
         goChecks = {
-          build = fc.goBuild (common // { subPackages = [ "cmd/headscale" ]; });
+          build = headscale;
 
           # The pure unit subset. The root ./integration package (Docker) and
           # ./hscontrol/servertest (slow: 10s+ convergence plus race/stress/HA
@@ -224,7 +189,7 @@
           # compile. Pure integration helper tests remain included.
           # TestPostgres* needs a server (the SQLite equivalents still
           # run). This check keeps CGO off; gorace below enables it for tests.
-          gotest = fc.goTest (
+          gotest = kn.goTest (
             common
             // {
               testExclude = [
@@ -232,34 +197,36 @@
                 "/hscontrol/servertest"
               ];
               goSkip = [ "TestPostgres" ];
-              testEnv = "export CGO_ENABLED=0";
+              testEnv = "export CGO_ENABLED=0\n" + kitShellsNote;
             }
           );
 
           # -race needs cgo; release build and dev shell stay CGO-free.
-          # Test hscontrol recursively; servertest runs in its own workflow, without -race.
-          gorace = fc.goTest (
+          # Test hscontrol, cmdline (the parser, the command library, the table,
+          # the durations), the v0 client and the CLI recursively; servertest
+          # runs in its own workflow, without -race.
+          gorace = kn.goTest (
             common
             // {
               name = "headscale-gorace";
               goRace = true;
-              testEnv = "export CGO_ENABLED=1";
+              testEnv = "export CGO_ENABLED=1\n" + kitShellsNote;
               testFlags = [ "-p=2" ];
               goSkip = [ "TestPostgres" ];
-              testPackages = "./hscontrol/...";
+              testPackages = "./hscontrol/... ./cmdline/... ./client/... ./cmd/headscale/cli/...";
               testExclude = [ "/hscontrol/servertest" ];
             }
           );
 
-          # Full-tree golangci-lint (gofumpt, gci, etc.); uses the overlay's
-          # golangci-lint built against the pinned Go.
-          golangci-lint = fc.goLint common;
+          # Full-tree golangci-lint (gofumpt, gci, etc.), built with the
+          # pinned Go.
+          golangci-lint = kn.goLint common;
 
           # nixfmt + prettier, excluding generated output. goFmt = "off":
           # Go formatting (gofumpt, gci) is enforced by the golangci-lint
           # check, not treefmt. prettierExts matches the old prettier-lint glob
           # (no json: testdata fixtures are hand-formatted).
-          formatting = fc.goFormat (
+          formatting = kn.goFormat (
             common
             // {
               goFmt = "off";
@@ -297,7 +264,7 @@
             examples = eval (each (o: o.example));
             doc = pkgs.nixosOptionsDoc { inherit (examples) options; };
             # Development tool, not shipped: loads a file as headscale does.
-            files = pkgs.headscale.overrideAttrs { subPackages = [ "tools/configgen/files" ]; };
+            files = headscale.overrideAttrs { subPackages = [ "tools/configgen/files" ]; };
             # Values of the wrong shape: each must fail the option it is set on.
             rejected = {
               listen_addr = [
@@ -373,7 +340,7 @@
           pkgs.runCommand "headscale-nixos-options"
             {
               nativeBuildInputs = [
-                pkgs.headscale
+                headscale
                 pkgs.yq-go
                 pkgs.jq
               ];
@@ -439,8 +406,33 @@
           '';
         };
 
+        # `nix develop .#shells -c cmd/headscale/cli/testdata/shells/run.sh`:
+        # the real-shell Tab job, in a shell of its own so that the default
+        # one does not carry PowerShell, fish and zsh.
+        devShells.shells = pkgs.mkShell {
+          buildInputs = buildDeps ++ [
+            pkgs.bashInteractive
+            pkgs.bash-completion
+            # zsh -f still reads the global zshenv, which nixpkgs points at
+            # /etc/zshenv or, on NixOS, /etc/set-environment; this one has none.
+            (pkgs.zsh.overrideAttrs (o: {
+              configureFlags = map (
+                f: if pkgs.lib.hasPrefix "--enable-zshenv=" f then "--disable-zshenv" else f
+              ) o.configureFlags;
+            }))
+            pkgs.fish
+            pkgs.powershell
+          ];
+
+          shellHook = ''
+            export CGO_ENABLED=0
+            # run.sh refuses to run without it.
+            export BASH_COMPLETION_SH=${pkgs.bash-completion}/share/bash-completion/bash_completion
+          '';
+        };
+
         # `nix build`
-        packages = with pkgs; {
+        packages = {
           inherit headscale;
           inherit headscale-docker;
           default = headscale;
@@ -448,16 +440,16 @@
 
         # `nix run`
         apps.headscale = flake-utils.lib.mkApp {
-          drv = pkgs.headscale;
+          drv = headscale;
         };
         apps.default = flake-utils.lib.mkApp {
-          drv = pkgs.headscale;
+          drv = headscale;
         };
 
         # `nix fmt` is built from the same treefmt module as the formatting
         # check, so the two cannot disagree. Every formatter the tree is judged
         # by lives here, not in a hand-kept list of pre-commit hooks.
-        formatter = fc.formatter (
+        formatter = kn.formatter (
           common
           // {
             goFmt = "off";

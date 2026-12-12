@@ -435,7 +435,7 @@ func TestConfigSourceDottedOverlap(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tt.file), 0o600))
 
 			for range 50 {
-				_, err := newConfigSource(dir, false, nil)
+				_, err := newConfigSource(dir, false, read{}, nil)
 				require.ErrorContains(t, err, "is set both as")
 				require.ErrorContains(t, err, tt.a)
 				require.ErrorContains(t, err, tt.b)
@@ -451,7 +451,7 @@ func TestConfigSourceDottedKeyAlone(t *testing.T) {
 		[]byte("log.level: debug\ndns:\n  magic_dns: false\ndns.nameservers.global: [1.1.1.1]\n"), 0o600))
 
 	for range 50 {
-		s, err := newConfigSource(dir, false, nil)
+		s, err := newConfigSource(dir, false, read{}, nil)
 		require.NoError(t, err)
 
 		cfg, err := s.decode()
@@ -515,7 +515,7 @@ func TestConfigSourceDottedNoOverlap(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tt.file), 0o600))
 
 			for range 50 {
-				s, err := newConfigSource(dir, false, nil)
+				s, err := newConfigSource(dir, false, read{}, nil)
 				require.NoError(t, err)
 
 				cfg, err := s.decode()
@@ -536,7 +536,7 @@ func TestConfigSourceShapeErrorsHideValues(t *testing.T) {
 		"list under database.sqlite": "database:\n  sqlite: [marker-secret]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := newConfigSource(writeConfig(t, file), true, nil)
+			_, err := newConfigSource(writeConfig(t, file), true, read{}, nil)
 			require.ErrorContains(t, err, "must be a mapping")
 			assert.NotContains(t, err.Error(), "marker-secret")
 		})
@@ -548,7 +548,7 @@ func TestConfigSourceStrictBeforeExpansion(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("log:\n  format:\n    typo: json\nlog.format: json\n"), 0o600))
 
 	for range 50 {
-		_, err := newConfigSource(dir, false, nil)
+		_, err := newConfigSource(dir, false, read{}, nil)
 		require.ErrorContains(t, err, "unknown configuration key log.format.typo")
 	}
 }
@@ -687,7 +687,7 @@ func decodeInput(t *testing.T, name, content string, env ...string) (*types.Conf
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 	}
 
-	s, err := newConfigSource(dir, false, env)
+	s, err := newConfigSource(dir, false, read{}, env)
 	require.NoError(t, err)
 
 	return s.decode()
@@ -1269,6 +1269,37 @@ func TestPlainMap(t *testing.T) {
 	assert.NotContains(t, plainProvider, "nothing", "a typed nil is left out")
 }
 
+// TestParseDurationSum: time.ParseDuration adds its components in a uint64
+// that wraps, so a sum past the range came back as a small duration.
+func TestParseDurationSum(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range []string{
+		"9223372036854775808ns9223372036854775808ns",
+		"9223372036854775807ns9223372036854775807ns2ns",
+		"9223372036854775807ns1ns",
+		"-9223372036854775808ns1ns",
+	} {
+		_, err := ParseDuration(s)
+		require.Error(t, err, s)
+	}
+
+	for s, want := range map[string]time.Duration{
+		"9223372036854775807ns":  math.MaxInt64,
+		"-9223372036854775808ns": math.MinInt64,
+		"1h30m":                  90 * time.Minute,
+		"-1h30m":                 -90 * time.Minute,
+		"+1.5h":                  90 * time.Minute,
+		".5s1ms":                 501 * time.Millisecond,
+		"0":                      0,
+		"1d12h":                  36 * time.Hour,
+	} {
+		got, err := ParseDuration(s)
+		require.NoError(t, err, s)
+		require.Equal(t, want, got, s)
+	}
+}
+
 // TestFormatDuration: a duration prints without trailing zero units and
 // parses back to itself.
 func TestFormatDuration(t *testing.T) {
@@ -1379,7 +1410,7 @@ func TestPositionBounded(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := newConfigSource(path, true, nil)
+		_, err := newConfigSource(path, true, read{}, nil)
 		done <- err
 	}()
 
@@ -1872,7 +1903,7 @@ tls:
   acme:
     hostname: %q
     challenge_type: %q
-    http_listen: %q
+    http_listen_addr: %q
 noise:
   private_key_path: noise_private.key
 prefixes:
@@ -2006,6 +2037,21 @@ func TestRemovedKeysAreRejected(t *testing.T) {
 			name:  "postgres password file env",
 			env:   map[string]string{"HEADSCALE_DATABASE_POSTGRES_PASSWORD_FILE": "/run/secret"},
 			warns: []string{"HEADSCALE_DATABASE_POSTGRES_PASSWORD_FILE was removed", "use HEADSCALE_DATABASE_POSTGRES_PASS=file:<path>"},
+		},
+		{
+			name: "revoked retention",
+			file: "preauth_keys:\n  revoked_retention: 0s\n",
+			want: []string{"preauth_keys was removed", "move preauth_keys.revoked_retention to credentials.revoked_retention"},
+		},
+		{
+			// Variables only warn: the default retention applies.
+			name:  "revoked retention env",
+			env:   map[string]string{"HEADSCALE_PREAUTH_KEYS_REVOKED_RETENTION": "0s"},
+			warns: []string{"HEADSCALE_PREAUTH_KEYS_REVOKED_RETENTION was removed in 0.30; use HEADSCALE_CREDENTIALS_REVOKED_RETENTION"},
+			check: func(t *testing.T, cfg *types.Config) {
+				t.Helper()
+				assert.Equal(t, 168*time.Hour, cfg.Credentials.RevokedRetention)
+			},
 		},
 		// The old NixOS module's settings, which headscale never read.
 		{
@@ -2611,6 +2657,39 @@ dns:
 			wantResolvers: []string{"9.9.9.9:53", "[2620:fe::fe]:53", "127.0.0.1:5353"},
 		},
 		{
+			name: "google cloud DNS with application default credentials",
+			yaml: base + `  certificates:
+    enabled: true
+  challenge:
+    provider:
+      name: googleclouddns
+      gcp_project: dns-project
+`,
+			wantZone:     "ts.example.com",
+			wantProvider: "*googleclouddns.Provider",
+		},
+		{
+			name: "google cloud DNS settings from environment",
+			yaml: base,
+			env: map[string]string{
+				"HEADSCALE_DNS_CERTIFICATES_ENABLED":           "true",
+				"HEADSCALE_DNS_CHALLENGE_PROVIDER_NAME":        "googleclouddns",
+				"HEADSCALE_DNS_CHALLENGE_PROVIDER_GCP_PROJECT": "dns-project",
+			},
+			wantZone:     "ts.example.com",
+			wantProvider: "*googleclouddns.Provider",
+		},
+		{
+			name: "google cloud DNS requires a project",
+			yaml: base + `  certificates:
+    enabled: true
+  challenge:
+    provider:
+      name: googleclouddns
+`,
+			wantErr: "googleclouddns: missing gcp_project",
+		},
+		{
 			name: "enabled with inline token",
 			yaml: base + `  certificates:
     enabled: true
@@ -2876,12 +2955,66 @@ dns:
 			wantProvider: "*hetzner.Provider",
 		},
 		{
+			name: "ovh without keys",
+			yaml: base + `  challenge:
+    provider:
+      name: ovh
+      endpoint: ovh-eu
+`,
+			env:     map[string]string{"OVH_APPLICATION_KEY": "", "OVH_APPLICATION_SECRET": "", "OVH_CONSUMER_KEY": ""},
+			wantErr: "ovh: missing application_key, application_secret, consumer_key",
+		},
+		{
+			// The provider's client reads its settings from these variables when they are unset.
+			name: "ovh settings from its own variables",
+			yaml: base + `  challenge:
+    provider:
+      name: ovh
+`,
+			env: map[string]string{
+				"OVH_ENDPOINT":           "ovh-eu",
+				"OVH_APPLICATION_KEY":    "marker-key",
+				"OVH_APPLICATION_SECRET": "marker-secret",
+				"OVH_CONSUMER_KEY":       "marker-consumer",
+			},
+			wantZone:     "ts.example.com",
+			wantProvider: "*ovh.Provider",
+		},
+		{
+			name: "digitalocean without auth_token",
+			yaml: base + `  challenge:
+    provider:
+      name: digitalocean
+`,
+			wantErr: "digitalocean: missing auth_token",
+		},
+		{
 			name: "gigahost without api_key",
 			yaml: base + `  challenge:
     provider:
       name: gigahost
 `,
 			wantErr: "gigahost: missing api_key",
+		},
+		{
+			name: "porkbun without api_secret_key",
+			yaml: base + `  challenge:
+    provider:
+      name: porkbun
+      api_key: marker-key
+`,
+			wantErr: "porkbun: missing api_secret_key",
+		},
+		{
+			name: "porkbun secret from env",
+			yaml: base + `  challenge:
+    provider:
+      name: porkbun
+      api_key: marker-key
+`,
+			env:          map[string]string{"HEADSCALE_DNS_CHALLENGE_PROVIDER_API_SECRET_KEY": "marker-secret"},
+			wantZone:     "ts.example.com",
+			wantProvider: "*porkbun.Provider",
 		},
 		{
 			name: "env overrides yaml",
@@ -3189,9 +3322,9 @@ dns:
 			name: "defaults",
 			yaml: base,
 			want: types.TLSConfig{ACME: types.ACMEConfig{
-				ChallengeType: types.HTTP01ChallengeType,
-				HTTPListen:    ":http",
-				CacheDir:      "/var/lib/headscale/cache",
+				ChallengeType:  types.HTTP01ChallengeType,
+				HTTPListenAddr: ":http",
+				CacheDir:       "/var/lib/headscale/cache",
 			}},
 		},
 		{
@@ -3240,9 +3373,9 @@ tls_letsencrypt_cache_dir: /var/lib/headscale/.cache
 				CertPath: "/env/cert.pem",
 				KeyPath:  "/env/key.pem",
 				ACME: types.ACMEConfig{
-					ChallengeType: types.HTTP01ChallengeType,
-					HTTPListen:    ":http",
-					CacheDir:      "/var/lib/headscale/cache",
+					ChallengeType:  types.HTTP01ChallengeType,
+					HTTPListenAddr: ":http",
+					CacheDir:       "/var/lib/headscale/cache",
 				},
 			},
 		},
@@ -3305,7 +3438,7 @@ func TestBoolConfigValidation(t *testing.T) {
 			}
 
 			t.Run(source+"/"+tt.value, func(t *testing.T) {
-				t.Setenv("HEADSCALE_OIDC_EMAIL_VERIFIED_REQUIRED", "")
+				t.Setenv("HEADSCALE_OIDC_REQUIRE_VERIFIED_EMAIL", "")
 
 				config := `server_url: https://headscale.example.com
 noise:
@@ -3319,11 +3452,11 @@ dns:
   override_local_dns: false
 `
 				if source == "file" && tt.value != "" {
-					config += "oidc:\n  email_verified_required: " + tt.value + "\n"
+					config += "oidc:\n  require_verified_email: " + tt.value + "\n"
 				}
 
 				if source == "env" {
-					t.Setenv("HEADSCALE_OIDC_EMAIL_VERIFIED_REQUIRED", tt.value)
+					t.Setenv("HEADSCALE_OIDC_REQUIRE_VERIFIED_EMAIL", tt.value)
 				}
 
 				path := filepath.Join(t.TempDir(), "config.yaml")
@@ -3332,21 +3465,21 @@ dns:
 				loaded, err := loadServer(path, true)
 				if tt.invalid {
 					require.Error(t, err)
-					assert.Contains(t, err.Error(), "oidc.email_verified_required")
+					assert.Contains(t, err.Error(), "oidc.require_verified_email")
 
 					return
 				}
 
 				require.NoError(t, err)
-				assert.Equal(t, tt.want, loaded.OIDC.EmailVerifiedRequired)
+				assert.Equal(t, tt.want, loaded.OIDC.RequireVerifiedEmail)
 			})
 		}
 	}
 }
 
-// TestServerConfigDisableUpdateCheck: the server config carries the setting
+// TestServerConfigCheckUpdates: the server config carries the setting
 // as the CLI config does, for Marshal and embedders.
-func TestServerConfigDisableUpdateCheck(t *testing.T) {
+func TestServerConfigCheckUpdates(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		path := writeConfig(t, fmt.Sprintf(`server_url: https://headscale.example.com
 noise:
@@ -3358,16 +3491,16 @@ database:
 dns:
   magic_dns: false
   override_local_dns: false
-disable_check_updates: %t
+check_updates: %t
 `, want))
 		cfg, err := loadServer(path, true)
 		require.NoError(t, err)
-		assert.Equal(t, want, cfg.DisableUpdateCheck)
+		assert.Equal(t, want, cfg.CheckUpdates)
 	}
 }
 
 func TestLoadRejectsNonBoolean(t *testing.T) {
-	for _, key := range []string{"cli.insecure", "disable_check_updates"} {
+	for _, key := range []string{"cli.insecure", "check_updates"} {
 		t.Run(key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			require.NoError(t, os.WriteFile(path, nil, 0o600))
@@ -3478,7 +3611,8 @@ func unsetHeadscaleEnv(t *testing.T) {
 // hsic-* mirror integration/hsic's
 // MinimumConfigYAML and DefaultConfigEnv. <name>-strict is the same source
 // as updated for the strict loader, <name>-pruned without the keys removed
-// for having no effect. hsic-default-derp-urls is hsic-default-strict with
+// for having no effect, <name>-renamed (-renamed-cli for a -cli) with the keys
+// renamed for the naming rules of [types.Config]. hsic-default-derp-urls is hsic-default-strict with
 // HEADSCALE_DERP_URLS=[], as hsic writes it to clear the default map.
 // server-url-only and env-server-url-only set only server_url, in the file
 // and in a variable.
@@ -3751,7 +3885,7 @@ func compatView(cfg *types.Config) compatConfig {
 			Ephemeral: compatEphemeralConfig(cfg.Node.Ephemeral),
 			Routes:    compatRouteConfig{HA: compatHARouteConfig(cfg.Node.Routes.HA)},
 		},
-		PreAuthKeys:         compatPreAuthKeysConfig(cfg.PreAuthKeys),
+		PreAuthKeys:         compatPreAuthKeysConfig(cfg.Credentials),
 		PrefixV4:            cfg.Prefixes.V4,
 		PrefixV6:            cfg.Prefixes.V6,
 		IPAllocation:        string(cfg.Prefixes.Allocation),
@@ -3761,7 +3895,7 @@ func compatView(cfg *types.Config) compatConfig {
 			Format: string(cfg.Log.Format),
 			Level:  cfg.Log.Level.Zerolog(),
 		},
-		DisableUpdateCheck: cfg.DisableUpdateCheck,
+		DisableUpdateCheck: !cfg.CheckUpdates,
 		Database: compatDatabaseConfig{
 			Type:  string(dbType),
 			Debug: cfg.Database.Debug,
@@ -3789,7 +3923,7 @@ func compatView(cfg *types.Config) compatConfig {
 		},
 		DERP: compatDERPConfig{
 			ServerEnabled:                      derp.Enabled,
-			AutomaticallyAddEmbeddedDerpRegion: derp.AutomaticallyAddEmbeddedDerpRegion,
+			AutomaticallyAddEmbeddedDerpRegion: derp.AddRegionToMap,
 			ServerRegionID:                     derp.RegionID,
 			ServerRegionCode:                   derp.RegionCode,
 			ServerRegionName:                   derp.RegionName,
@@ -3799,8 +3933,8 @@ func compatView(cfg *types.Config) compatConfig {
 			URLs:                               derpURLs,
 			Paths:                              cfg.DERP.Paths,
 			DERPMap:                            cfg.DERP.DERPMap,
-			AutoUpdate:                         cfg.DERP.AutoUpdate,
-			UpdateFrequency:                    cfg.DERP.UpdateFrequency,
+			AutoUpdate:                         cfg.DERP.RefreshInterval != 0,
+			UpdateFrequency:                    cfg.DERP.RefreshInterval,
 			IPv4:                               derp.IPv4,
 			IPv6:                               derp.IPv6,
 		},
@@ -3810,7 +3944,7 @@ func compatView(cfg *types.Config) compatConfig {
 			ACME: compatACMEConfig{
 				Hostname:      acme.Hostname,
 				ChallengeType: string(acme.ChallengeType),
-				HTTPListen:    string(acme.HTTPListen),
+				HTTPListen:    string(acme.HTTPListenAddr),
 				URL:           string(acme.URL),
 				Email:         acme.Email,
 				CacheDir:      cfg.AbsPath(acme.CacheDir),
@@ -3838,21 +3972,21 @@ func compatView(cfg *types.Config) compatConfig {
 		UnixSocket:           cfg.UnixSocket,
 		UnixSocketPermission: fs.FileMode(cfg.UnixSocketPermission),
 		OIDC: compatOIDCConfig{
-			OnlyStartIfOIDCIsAvailable: oidc.OnlyStartIfOIDCIsAvailable,
+			OnlyStartIfOIDCIsAvailable: oidc.RequireProviderAtStartup,
 			Issuer:                     string(oidc.Issuer),
 			ClientID:                   oidc.ClientID,
 			Scope:                      oidc.Scope,
 			ExtraParams:                extraParams,
 			AllowedDomains:             oidc.AllowedDomains,
-			AllowedUsers:               oidc.AllowedUsers,
+			AllowedUsers:               oidc.AllowedEmails,
 			AllowedGroups:              oidc.AllowedGroups,
-			EmailVerifiedRequired:      oidc.EmailVerifiedRequired,
+			EmailVerifiedRequired:      oidc.RequireVerifiedEmail,
 			UseExpiryFromToken:         oidc.UseExpiryFromToken,
 			PKCE:                       compatPKCEConfig{Enabled: oidc.PKCE.Enabled, Method: string(oidc.PKCE.Method)},
 		},
 		LogTail:    compatLogTailConfig(cfg.LogTail),
 		Taildrop:   compatTaildropConfig(cfg.Taildrop),
-		AutoUpdate: compatAutoUpdateConfig(cfg.AutoUpdate),
+		AutoUpdate: compatAutoUpdateConfig{Enabled: cfg.AutoUpdate.Enabled},
 		CLI: compatCLIConfig{
 			Address:  cfg.CLI.Address,
 			Timeout:  cfg.CLI.Timeout,
@@ -4231,6 +4365,14 @@ tailsql:
   state_dir: ""
 `
 
+	const derpServer = `derp:
+  server:
+    enabled: true
+    region_id: 999
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp.key
+`
+
 	tests := []struct {
 		name string
 		file string
@@ -4253,6 +4395,26 @@ tailsql:
 			file: strings.Replace(valid, "type: sqlite", "type: postgres", 1) + "tailsql:\n  enabled: true\n",
 			want: []string{"tailsql.enabled needs database.type sqlite"},
 		},
+		{
+			// Clients read a non-address as "skip this family, no DNS".
+			// https://github.com/juanfont/headscale/issues/3769
+			name: "embedded derp published by a hostname in ipv4",
+			file: valid + derpServer + "    ipv4: derp.example.com\n",
+			want: []string{"derp.server.ipv4 is not an IPv4 address"},
+		},
+		{
+			name: "embedded derp with the address families swapped",
+			file: valid + derpServer + "    ipv4: 2001:db8::1\n    ipv6: 198.51.100.1\n",
+			want: []string{
+				"derp.server.ipv4 is not an IPv4 address",
+				"derp.server.ipv6 is not an IPv6 address",
+			},
+		},
+		{
+			name: "embedded derp with both addresses",
+			file: valid + derpServer + "    ipv4: 198.51.100.1\n    ipv6: 2001:db8::1\n",
+		},
+		{name: "embedded derp left to DNS", file: valid + derpServer},
 		{
 			name: "every rule, in order",
 			file: everyRule,

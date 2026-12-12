@@ -116,17 +116,23 @@ type RouteConfig struct {
 	HA HARouteConfig `koanf:"ha"`
 }
 
-// PreAuthKeysConfig contains configuration for pre-auth key lifecycle.
-type PreAuthKeysConfig struct {
-	// RevokedRetention is how long a revoked pre-auth key or OAuth client is
-	// kept retrievable before the background collector hard-deletes it. Keys
-	// still backing a node are kept until the node is deleted. A zero or
-	// negative duration disables the collector.
+// CredentialsConfig contains configuration for the end of auth keys, API keys
+// and OAuth clients.
+type CredentialsConfig struct {
+	// RevokedRetention is how long a revoked auth key, API key or OAuth client
+	// is kept readable, with its state revoked, before an hourly job removes
+	// it. An auth key that a node still refers to is kept until the node is
+	// deleted. A zero or negative duration keeps revoked records for ever.
 	RevokedRetention time.Duration `example:"\"720h\"" koanf:"revoked_retention"`
 }
 
 // NodeConfig contains configuration for node lifecycle and expiry.
 type NodeConfig struct {
+	// DeviceApproval makes each new device wait for an administrator's
+	// approval before it joins the tailnet. Devices registered by hand or
+	// with a pre-approved auth key are approved at once.
+	DeviceApproval bool `koanf:"device_approval"`
+
 	// Expiry is the key expiry given to a node that registers without one,
 	// whatever the method (auth key, CLI, web, OIDC). An expiry the client
 	// asks for, `oidc.use_expiry_from_token` and an admin's `headscale nodes
@@ -148,6 +154,15 @@ type NodeConfig struct {
 // Config is the Headscale configuration, nested like the configuration
 // file; koanf tags name the keys. A duration needs a unit (30s, 3h, 90d),
 // except 0.
+//
+// Naming, held by TestConfigKeyNaming:
+//   - A feature switch is `<section>.enabled`.
+//   - Any other boolean is a positive verb phrase: require_x, use_x,
+//     check_x, add_x. No enable_, disable_, no_, skip_ or ignore_
+//     prefix, no _enabled suffix.
+//   - A name Tailscale or a wrapped library uses stays as it is.
+//   - A repeating timer is a duration named *_interval; 0 turns it off.
+//   - A listen address ends in listen_addr.
 type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Config value is redacted too
 	// ServerURL is the URL clients connect to, with its `http://` or
 	// `https://` scheme, e.g. `https://headscale.example.com:443`. A trailing
@@ -181,9 +196,9 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	// source IP in logs and the `ip:publicAddress` posture attribute.
 	TrustedProxies []netip.Prefix `example:"[\"192.0.2.10/32\",\"2001:db8::10/128\"]" koanf:"trusted_proxies"`
 
-	// DisableUpdateCheck skips the check for a newer headscale release
-	// that commands make at start.
-	DisableUpdateCheck bool `koanf:"disable_check_updates"`
+	// CheckUpdates checks for a newer headscale release when `serve`
+	// and `version` start.
+	CheckUpdates bool `koanf:"check_updates"`
 
 	// Noise is the Noise protocol (TS2021) clients connect over.
 	Noise NoiseConfig `koanf:"noise"`
@@ -206,9 +221,9 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	// Node covers node key expiry, ephemeral nodes and subnet routes.
 	Node NodeConfig `koanf:"node"`
 
-	// PreAuthKeys covers the cleanup of revoked pre-auth keys. See
-	// [Pre authenticated key](https://headscale.net/stable/ref/registration/#pre-authenticated-key).
-	PreAuthKeys PreAuthKeysConfig `koanf:"preauth_keys"`
+	// Credentials covers the removal of revoked auth keys, API keys and
+	// OAuth clients.
+	Credentials CredentialsConfig `koanf:"credentials"`
 
 	// DERP is the DERP map: the relay servers clients use when they cannot
 	// connect directly, from `derp.urls`, `derp.paths` and the embedded
@@ -267,6 +282,10 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	// NixOS they do not belong in `services.headscale.settings`. See
 	// [Remote control](https://headscale.net/stable/ref/api/#remote-control).
 	CLI CLIConfig `koanf:"cli"`
+
+	// API covers the HTTP APIs the server answers. See
+	// [API](https://headscale.net/stable/ref/api/).
+	API APIConfig `koanf:"api"`
 
 	// Tuning holds performance settings that rarely need changing.
 	Tuning Tuning `koanf:"tuning"`
@@ -406,8 +425,9 @@ type DNSChallengeConfig struct {
 	// lowercased on load, at every depth; two that differ only in case
 	// are an error. Any setting may be `file:<path>` to read it from a
 	// file; a non-string one, such as acme-dns `config`, is the JSON in it.
-	// `/debug/config` shows `name` and `file:` references; every other
-	// setting is `<redacted>`, as any may be a credential. See
+	// `headscale generate config --running` and `/debug/config`
+	// show `name` and `file:` references; every other setting is
+	// `<redacted>`, as any may be a credential. See
 	// [DNS-01 challenge provider](https://headscale.net/stable/ref/dns/#dns-01-challenge-provider)
 	// to set a provider up, acme-dns included, and to set it from
 	// environment variables.
@@ -528,8 +548,9 @@ type PostgresConfig struct {
 	User string `example:"\"headscale\"" koanf:"user"`
 
 	// Pass is the password, or `file:<path>` to read it from a file, read
-	// only when `database.type` is `postgres`. `/debug/config` shows a
-	// literal password as `<redacted>` and a `file:` reference as written.
+	// only when `database.type` is `postgres`. `headscale generate config
+	// --running` and `/debug/config` show a literal password as
+	// `<redacted>` and a `file:` reference as written.
 	Pass Secret `example:"\"file:/run/secrets/postgres_password\"" json:"-" koanf:"pass"`
 
 	// Ssl is the TLS mode: `true` keeps the driver's default `sslmode`,
@@ -678,10 +699,10 @@ type ACMEConfig struct {
 	// `tls.acme.hostname`.
 	ChallengeType ACMEChallenge `example:"\"TLS-ALPN-01\"" koanf:"challenge_type"`
 
-	// HTTPListen is the host:port serving HTTP-01 challenges; the port
+	// HTTPListenAddr is the host:port serving HTTP-01 challenges; the port
 	// may be a name, as in `:http` for port 80. Other requests to it are
 	// redirected to `server_url`.
-	HTTPListen ListenAddr `example:"\"0.0.0.0:80\"" koanf:"http_listen"`
+	HTTPListenAddr ListenAddr `example:"\"0.0.0.0:80\"" koanf:"http_listen_addr"`
 
 	// URL is the CA's ACME directory. Empty uses Let's Encrypt.
 	URL HTTPURL `example:"\"https://acme-staging-v02.api.letsencrypt.org/directory\"" koanf:"url"`
@@ -707,9 +728,10 @@ type PKCEConfig struct {
 
 // OIDCConfig configures login through an OpenID Connect provider.
 type OIDCConfig struct {
-	// OnlyStartIfOIDCIsAvailable stops startup when the provider cannot be
-	// reached. False starts without OIDC, with CLI-based registration.
-	OnlyStartIfOIDCIsAvailable bool `koanf:"only_start_if_oidc_is_available"`
+	// RequireProviderAtStartup stops startup when the provider cannot be
+	// reached. False starts without OIDC, with CLI-based registration,
+	// until the next restart.
+	RequireProviderAtStartup bool `koanf:"require_provider_at_startup"`
 
 	// Issuer is the provider's issuer URL. Setting it turns OIDC on.
 	Issuer HTTPURL `example:"\"https://idp.example.com/realms/headscale\"" koanf:"issuer"`
@@ -720,8 +742,8 @@ type OIDCConfig struct {
 
 	// ClientSecret is the client secret from the provider, or
 	// `file:<path>` to read it from a file; required when `oidc.issuer` is
-	// set. `/debug/config` shows a literal secret as `<redacted>` and a
-	// `file:` reference as written.
+	// set. `headscale generate config --running` and `/debug/config` show a
+	// literal secret as `<redacted>` and a `file:` reference as written.
 	ClientSecret Secret `example:"\"file:/run/secrets/oidc_client_secret\"" json:"-" koanf:"client_secret"`
 
 	// Scope are the scopes requested; include `openid`.
@@ -735,20 +757,20 @@ type OIDCConfig struct {
 	// Empty admits any domain.
 	AllowedDomains []string `example:"[\"example.com\"]" koanf:"allowed_domains"`
 
-	// AllowedUsers admits only users whose email address is listed. Empty
+	// AllowedEmails admits only users whose email address is listed. Empty
 	// admits any user.
-	AllowedUsers []string `example:"[\"alice@example.com\"]" koanf:"allowed_users"`
+	AllowedEmails []string `example:"[\"alice@example.com\"]" koanf:"allowed_emails"`
 
 	// AllowedGroups admits only members of at least one listed group,
 	// from the provider's `groups` claim: UserInfo first, the ID token as
 	// fallback. Empty admits any group.
 	AllowedGroups []string `example:"[\"headscale-users\"]" koanf:"allowed_groups"`
 
-	// EmailVerifiedRequired trusts an email only when the provider marks
+	// RequireVerifiedEmail trusts an email only when the provider marks
 	// it verified: an unverified one fails `oidc.allowed_domains` and
-	// `oidc.allowed_users` and is not copied to the user. Turn it off for a
+	// `oidc.allowed_emails` and is not copied to the user. Turn it off for a
 	// provider that does not send `email_verified`.
-	EmailVerifiedRequired bool `koanf:"email_verified_required"`
+	RequireVerifiedEmail bool `koanf:"require_verified_email"`
 
 	// UseExpiryFromToken expires an OIDC-registered node with its token,
 	// instead of `node.expiry`. Tokens are often short-lived, forcing
@@ -781,13 +803,9 @@ type DERPConfig struct {
 	// comments and trailing commas.
 	Paths []string `example:"[\"/etc/headscale/derp.yaml\"]" koanf:"paths" nix:"path"`
 
-	// AutoUpdate reloads `derp.urls` and `derp.paths` every
-	// `derp.update_frequency`.
-	AutoUpdate bool `koanf:"auto_update_enabled"`
-
-	// UpdateFrequency is how often `derp.auto_update_enabled` reloads the
-	// DERP map. Zero disables reloading.
-	UpdateFrequency time.Duration `example:"\"24h\"" koanf:"update_frequency"`
+	// RefreshInterval is how often `derp.urls` and `derp.paths` are
+	// reloaded. Zero disables reloading.
+	RefreshInterval time.Duration `example:"\"24h\"" koanf:"refresh_interval"`
 
 	// DERPMap is a DERP map set from Go, by an embedder or a test; it
 	// cannot be set from a file.
@@ -826,18 +844,19 @@ type DERPServerConfig struct {
 	// key. It must differ from `noise.private_key_path`.
 	PrivateKeyPath string `example:"\"/var/lib/headscale/derp_server_private.key\"" koanf:"private_key_path" nix:"external"`
 
-	// IPv4 is the server's public IPv4 address, published in the DERP map
-	// so clients reach it without DNS. Empty publishes none.
+	// IPv4 is the server's public IPv4 address. Clients connect to it
+	// instead of resolving the `server_url` hostname. Empty leaves them to
+	// DNS.
 	IPv4 string `example:"\"198.51.100.1\"" koanf:"ipv4"`
 
-	// IPv6 is the server's public IPv6 address, published in the DERP map
-	// so clients reach it without DNS. Empty publishes none.
+	// IPv6 is the server's public IPv6 address, used like
+	// `derp.server.ipv4`.
 	IPv6 string `example:"\"2001:db8::1\"" koanf:"ipv6"`
 
-	// AutomaticallyAddEmbeddedDerpRegion adds the embedded server's region
+	// AddRegionToMap adds the embedded server's region
 	// to the DERP map. When it is false and `derp.server.enabled` is true,
 	// `derp.paths` is required: write the region there yourself.
-	AutomaticallyAddEmbeddedDerpRegion bool `koanf:"automatically_add_embedded_derp_region"`
+	AddRegionToMap bool `koanf:"add_region_to_map"`
 }
 
 // LogTailConfig controls client logging to Tailscale.
@@ -875,6 +894,15 @@ type AutoUpdateConfig struct {
 	// chosen locally. Clients store the default they first see, so a
 	// later change reaches only new clients.
 	Enabled bool `koanf:"enabled"`
+
+	// CheckClientVersions reads the newest stable Tailscale client from
+	// https://pkgs.tailscale.com/stable/?mode=json at start and every six
+	// hours, for the `updateAvailable` of a node in the API. Set it to false
+	// for a server that must not call out, or that cannot reach the
+	// internet; `updateAvailable` is then always false.
+	// `check_updates` is about Headscale's own version and does not
+	// change it.
+	CheckClientVersions bool `koanf:"check_client_versions"`
 }
 
 // CLIConfig is how the headscale CLI reaches the server: the local
@@ -893,6 +921,21 @@ type CLIConfig struct {
 
 	// Insecure skips TLS certificate verification of `cli.address`.
 	Insecure bool `koanf:"insecure"`
+}
+
+// APIConfig covers the HTTP APIs.
+type APIConfig struct {
+	// CORS is which web pages in a browser may call the API.
+	CORS CORSConfig `koanf:"cors"`
+}
+
+// CORSConfig lets a web UI on another origin call the API from a browser.
+type CORSConfig struct {
+	// AllowedOrigins are the origins, `scheme://host[:port]`, whose pages
+	// may call `/api/headscale/v0` and `/api/v2` from a browser. Empty sends
+	// no CORS headers. `*` is not accepted: this is an admin API.
+	// `/api/v1` never sends CORS headers.
+	AllowedOrigins []string `example:"[\"https://admin.example.com\"]" koanf:"allowed_origins"`
 }
 
 // PolicyConfig is where the access control policy (ACLs and grants) is
@@ -1009,7 +1052,7 @@ func (c *Config) AbsPath(p string) string {
 // values.
 var URLKeys = []string{
 	"server_url", "cli.address", "dns.nameservers.global", "dns.nameservers.split",
-	"tls.acme.url", "oidc.issuer", "derp.urls",
+	"tls.acme.url", "oidc.issuer", "derp.urls", "api.cors.allowed_origins",
 }
 
 // RedactedURLs returns c with the userinfo of the URLs that URLKeys hold

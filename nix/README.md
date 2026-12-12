@@ -60,7 +60,7 @@ assignment:
 - `derp.server.private_key_path = "/var/lib/headscale/derp_server_private.key"`
 - `database.sqlite.path = "/var/lib/headscale/db.sqlite"`
 - `unix_socket = "/run/headscale/headscale.sock"`
-- `disable_check_updates = true`
+- `check_updates = false`
 
 ### Secrets
 
@@ -148,7 +148,7 @@ pkgs.testers.runNixOSTest {
 
 It works with `nixosTest`, `runNixOSTest` and `runTest`. The headscale package
 must come from the same release or newer: the kit relies on its
-`preauthkeys create --user NAME` and `HEADSCALE_DEBUG_INSECURE_TLS_LISTEN_ADDR`.
+`auth keys create OWNER` and `HEADSCALE_DEBUG_INSECURE_TLS_LISTEN_ADDR`.
 
 ### Contract
 
@@ -161,13 +161,19 @@ CHANGELOG.
 - The same router is also served on TLS :443 with a throwaway self-signed
   certificate. DERP is region 999 (`headscale`) on :443, marked
   `InsecureForTests`, with STUN on UDP 3478.
-- `hs-authkey USER [headscale preauthkeys create flags]`, on the control node:
-  - waits for headscale for up to `HEADSCALE_CLI_TIMEOUT` (default `60s`);
-  - creates `USER` if missing;
-  - prints one reusable 24h key.
-
-  Extra flags pass through, e.g. `--ephemeral` or `--tags tag:ci`. In a policy,
-  refer to these users as `USER@`, because they have no email.
+- `hs-authkey OWNER [headscale auth keys create flags]`, on the control node,
+  prints one reusable 24h key for `OWNER`: a user name, or tags (`tag:ci`,
+  `tag:a,tag:b`). It waits for headscale up to `HEADSCALE_CLI_TIMEOUT` (default
+  `60s`) and creates the user the CLI reports missing.
+  - Extra flags pass through (`--ephemeral`). Your `--reusable` or `--expiry`
+    (`-e`), in any form, replaces the kit's. The CLI decides which word is a
+    flag: after `--description --reusable` the kit's `--reusable` stays.
+  - With `-c FILE` (`--config`) the kit adds its flags but neither waits nor
+    creates the user; after `--` it adds no flags either. Create the user on
+    that server first.
+  - A key for tags needs them in the policy, which starts empty:
+    `headscale policy set FILE` first.
+  - In a policy, write these users as `USER@`: they have no email.
 
 - `hs-join KEY [tailscale up flags]`, on a `testkit-peer` node, waits for
   tailscaled, then joins the control node named `headscale` with a 60s
@@ -175,14 +181,14 @@ CHANGELOG.
   hanging it. A trailing `--login-server` overrides the URL.
 - Defaults you can override:
   - `policy.mode = "database"`: nothing stored allows all, and
-    `headscale policy set -f FILE` applies live. For a fixed policy, set
+    `headscale policy set FILE` applies live. For a fixed policy, set
     `settings.policy = { mode = "file"; path = pkgs.writeText "policy.json" (builtins.toJSON { … }); }`.
     A policy may name users before `hs-authkey` creates them.
   - MagicDNS with `dns.base_domain = "tailnet"`.
   - `dns.override_local_dns = false`.
 - Everything else is plain `services.headscale.*` on that node.
   - Override the package with a plain assignment, e.g. to carry a patch:
-    `services.headscale.package = inputs.headscale.packages.${system}.headscale.overrideAttrs (o: { patches = (o.patches or [ ]) ++ [ ./fix.patch ]; });`
+    `services.headscale.package = (inputs.headscale.overlays.default pkgs pkgs).headscale.overrideAttrs (o: { patches = (o.patches or [ ]) ++ [ ./fix.patch ]; });`
   - Don't bind :80 or :443 on that node yourself.
 
 ### Clients
@@ -229,7 +235,7 @@ test, can use the same shape:
 
   ```sh
   headscale -c CONFIG users create NAME
-  headscale -c CONFIG preauthkeys create --user NAME --reusable --expiration 24h
+  headscale -c CONFIG auth keys create NAME --reusable --expiry 24h
   ```
 
 A minimal config:
@@ -252,7 +258,7 @@ dns:
   base_domain: ""
   override_local_dns: false
 unix_socket: /tmp/hs/headscale.sock
-disable_check_updates: true
+check_updates: false
 derp:
   urls: []
   server:
@@ -263,7 +269,7 @@ derp:
     private_key_path: /tmp/hs/derp.key
 ```
 
-- Wait for `HEADSCALE_CLI_TIMEOUT=60s headscale -c CONFIG health`.
+- Wait for `HEADSCALE_CLI_TIMEOUT=60s headscale -c CONFIG debug health`.
 - If `server_url` is a hostname rather than an IP, Go clients redial noise only
   on :443 after a recent dial. Put the TLS listener on :443 then.
 - If clients reach headscale at different addresses, e.g. an emulator behind
@@ -278,16 +284,24 @@ Delete these and import the kit:
 - the embedded DERP block (`region_id = 999`, `urls = [ ]`) and its firewall
   ports;
 - `/etc/hosts` pins for the control node;
-- jq lookups of the user ID before `preauthkeys create`.
+- jq lookups of the user ID before `auth keys create`: it takes the user name.
 
 ### Cost
 
-- headscale builds from source with its own pinned nixpkgs and Go.
-- Setting `inputs.headscale.inputs.nixpkgs.follows` works only if your nixpkgs
-  has the Go version `go.mod` requires. Compare
-  `nix eval --raw nixpkgs#go_latest.version` against it.
-- The input also brings headscale's development inputs into your lock file. If
-  you already depend on them, `follows` them.
+- headscale builds from source with your nixpkgs and its own pinned Go
+  (go.dev's source), so the first build compiles Go once. Go is not replaced
+  for anything else.
+- Your nixpkgs needs `go_1_NN` for the pinned major, or a `go_latest` of that
+  major, to supply the build recipe.
+- headscale's pins live in `.tack/` and are fetched only when used. Your lock
+  file gains headscale and an empty placeholder, and the module and overlay
+  never fetch a second nixpkgs.
+- `inputs.headscale.inputs.go.follows` (likewise `nixpkgs`, `flake-utils`)
+  replaces that pin, e.g. to share one Go across flakes. A
+  [tack](https://github.com/manic-systems/tack) consumer overrides the pins
+  directly.
+- To build one package with another Go, override it:
+  `services.headscale.package = (inputs.headscale.overlays.default pkgs pkgs).headscale.override { buildGoModule = pkgs.buildGoLatestModule; };`.
 
 ## Upstream
 

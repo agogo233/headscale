@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/juanfont/headscale/hscontrol/db"
 	"github.com/juanfont/headscale/hscontrol/scope"
+	"github.com/juanfont/headscale/hscontrol/state"
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/juanfont/headscale/hscontrol/util"
 )
@@ -49,7 +51,7 @@ type KeyDeviceCreateCapabilities struct {
 
 	Reusable      bool `json:"reusable"`
 	Ephemeral     bool `json:"ephemeral"`
-	Preauthorized bool `json:"preauthorized"`
+	Preauthorized bool `json:"preauthorized" required:"false"`
 	// Tags is not nullable:"false" nor required: the Tailscale clients send
 	// "tags":null for an untagged key and SaaS takes it left out. The response
 	// always emits [] via emptyIfNil.
@@ -419,26 +421,34 @@ func createAuthKey(ctx context.Context, b Backend, body CreateKeyRequest) (*keyO
 
 	var userID *types.UserID
 
+	// checkTags reads the policy; it runs under the lock of every policy
+	// write, so the key is stored under the policy that allowed it.
+	checkTags := func(state.TagPolicy) error { return nil }
+
 	switch {
 	case len(create.Tags) > 0:
 		// Every tag must be defined in policy, also for an admin key (probe-A
 		// A1). A key minted by an OAuth token may only carry tags within the
 		// token's grant (held directly, or owned by a held tag), matching
 		// SetNodeTags. An admin key records its user as the key's creator.
-		err = undefinedTagsRefused(b, create.Tags)
-		if err != nil {
-			return nil, err
+		checkTags = func(pol state.TagPolicy) error {
+			err := undefinedTagsRefused(pol, create.Tags)
+			if err != nil {
+				return err
+			}
+
+			if isOAuth {
+				if refused := unownedTags(pol, create.Tags, tokenTags); len(refused) > 0 {
+					return tagsRefused("", refused)
+				}
+			}
+
+			return nil
 		}
 
 		if !isOAuth {
 			if uid, ok := ownerUser(ctx); ok {
 				userID = &uid
-			}
-		}
-
-		if isOAuth {
-			if refused := unownedTags(b, create.Tags, tokenTags); len(refused) > 0 {
-				return nil, tagsRefused("", refused)
 			}
 		}
 
@@ -460,27 +470,35 @@ func createAuthKey(ctx context.Context, b Backend, body CreateKeyRequest) (*keyO
 
 	expiration := time.Now().Add(expiryDuration(body.ExpirySeconds))
 
-	createKey := b.State.CreatePreAuthKey
-	if isOAuth {
-		createKey = b.State.CreateTokenPreAuthKey
+	k := db.NewPreAuthKey{
+		User:        userID,
+		Tags:        create.Tags,
+		Reusable:    create.Reusable,
+		Ephemeral:   create.Ephemeral,
+		Preapproved: create.Preauthorized,
+		Expiration:  &expiration,
+		Description: body.Description,
+		ByToken:     isOAuth,
 	}
 
-	pak, err := createKey(
-		userID,
-		create.Reusable,
-		create.Ephemeral,
-		&expiration,
-		create.Tags,
-	)
-	if err != nil {
+	// The maker, for /api/headscale/v0's createdBy; no answer here shows it.
+	if uid, ok := ownerUser(ctx); ok && !isOAuth {
+		k.CreatedBy = &uid
+	}
+
+	var refused error
+
+	_, pak, err := b.State.CreateAuthKeyIf(k, func(pol state.TagPolicy) error {
+		refused = checkTags(pol)
+
+		return refused
+	})
+
+	switch {
+	case refused != nil:
+		return nil, refused
+	case err != nil:
 		return nil, mapError("creating auth key", err)
-	}
-
-	if body.Description != "" {
-		err := b.State.SetPreAuthKeyDescription(pak.ID, body.Description)
-		if err != nil {
-			return nil, huma.Error500InternalServerError("setting auth key description", err)
-		}
 	}
 
 	return &keyOutput{Body: keyFromNew(pak, body)}, nil
@@ -524,32 +542,42 @@ func createOAuthClient(ctx context.Context, b Backend, body CreateKeyRequest) (*
 		}
 	}
 
-	err = undefinedTagsRefused(b, body.Tags)
-	if err != nil {
-		return nil, err
-	}
-
-	// A tagged token may still create an untagged "all" client, whose tokens
-	// then take any tag: Tailscale allows it (probe-U U1a, U1h-U1j).
-	if tokenTags, isOAuth := principalTags(ctx); isOAuth {
-		if refused := unownedTags(b, body.Tags, tokenTags); len(refused) > 0 {
-			return nil, tagsRefused("", refused)
-		}
-	}
-
-	var creator *uint
+	c := db.NewOAuthClient{Scopes: body.Scopes, Tags: body.Tags, Description: body.Description}
 
 	if uid, ok := ownerUser(ctx); ok {
-		u := uint(uid)
-		creator = &u
+		c.CreatedBy = &uid
 	}
 
-	secret, client, err := b.State.CreateOAuthClient(body.Scopes, body.Tags, body.Description, creator)
-	if err != nil {
+	// The tag checks read the policy; they run under the lock of every
+	// policy write, so the client is stored under the policy that allowed it.
+	var refused error
+
+	stored, secret, err := b.State.CreateOAuthClientIf(c, func(pol state.TagPolicy) error {
+		refused = undefinedTagsRefused(pol, body.Tags)
+		if refused != nil {
+			return refused
+		}
+
+		// A tagged token may still create an untagged "all" client, whose
+		// tokens then take any tag: Tailscale allows it (probe-U U1a,
+		// U1h-U1j).
+		if tokenTags, isOAuth := principalTags(ctx); isOAuth {
+			if unowned := unownedTags(pol, body.Tags, tokenTags); len(unowned) > 0 {
+				refused = tagsRefused("", unowned)
+			}
+		}
+
+		return refused
+	})
+
+	switch {
+	case refused != nil:
+		return nil, refused
+	case err != nil:
 		return nil, mapError("creating oauth client", err)
 	}
 
-	return &keyOutput{Body: oauthClientToKey(client, secret)}, nil
+	return &keyOutput{Body: oauthClientToKey(db.OAuthClientFromCredential(stored), secret)}, nil
 }
 
 // findKeyByID looks up a stored pre-auth key by its (stringified) id with a
@@ -570,9 +598,7 @@ func findKeyByID(b Backend, rawID string) (*types.PreAuthKey, error) {
 }
 
 // keyFromNew builds the create response from the freshly created key. The
-// plaintext secret is returned only here. preauthorized is reported true to
-// match keyFromStored: Headscale always authorizes pre-auth-key nodes, so the
-// create and read paths must agree or the Terraform provider sees a diff.
+// plaintext secret is returned only here.
 func keyFromNew(pak *types.PreAuthKeyNew, req CreateKeyRequest) Key {
 	var create KeyDeviceCreateCapabilities
 	if req.Capabilities != nil {
@@ -588,7 +614,7 @@ func keyFromNew(pak *types.PreAuthKeyNew, req CreateKeyRequest) Key {
 		Capabilities: capabilities(
 			create.Reusable,
 			create.Ephemeral,
-			true,
+			pak.Preapproved,
 			pak.Tags,
 		),
 		Tags: pak.Tags,
@@ -608,9 +634,7 @@ func keyFromNew(pak *types.PreAuthKeyNew, req CreateKeyRequest) Key {
 }
 
 // keyFromStored builds the get/list response from a stored key. The secret is
-// never returned here. preauthorized is reported true: Headscale has no separate
-// device-approval step, so every pre-auth key authorizes its nodes. Reporting it
-// stably keeps the Terraform provider from seeing a forced-replacement diff.
+// never returned here.
 func keyFromStored(pak *types.PreAuthKey) Key {
 	key := Key{
 		ID:           pak.StringID(),
@@ -618,7 +642,7 @@ func keyFromStored(pak *types.PreAuthKey) Key {
 		Description:  pak.Description,
 		Created:      timeOrZero(pak.CreatedAt),
 		Invalid:      pak.Validate() != nil,
-		Capabilities: capabilities(pak.Reusable, pak.Ephemeral, true, pak.Tags),
+		Capabilities: capabilities(pak.Reusable, pak.Ephemeral, pak.Preapproved, pak.Tags),
 		Tags:         pak.Tags,
 	}
 

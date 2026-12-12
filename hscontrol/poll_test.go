@@ -371,7 +371,7 @@ func TestServeLongPollWritesErrorWhenInitialMapFails(t *testing.T) {
 	app.mapBatcher.Close()
 	require.NoError(t, app.state.Close())
 
-	database, err := db.NewHeadscaleDatabase(app.cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), app.cfg)
 	require.NoError(t, err)
 	require.NoError(t, database.DB.
 		Model(&types.Node{}).
@@ -379,7 +379,7 @@ func TestServeLongPollWritesErrorWhenInitialMapFails(t *testing.T) {
 		Update("given_name", "").Error)
 	require.NoError(t, database.Close())
 
-	reopened, err := state.NewState(app.cfg)
+	reopened, err := state.NewState(t.Context(), app.cfg)
 	require.NoError(t, err)
 
 	app.state = reopened
@@ -412,18 +412,18 @@ func TestServeLongPollWritesErrorWhenInitialMapFails(t *testing.T) {
 	}()
 
 	t.Cleanup(func() {
-		// Break the post-disconnect reconnect wait so the goroutine exits.
-		dummyCh := make(chan *tailcfg.MapResponse, 1)
-		_ = app.mapBatcher.AddNode(node.ID, dummyCh, tailcfg.CapabilityVersion(100), nil)
-
 		cancel()
+		// Ends the reconnect wait; a stand-in session could not connect, as
+		// this node's map cannot be built.
+		app.mapBatcher.Close()
 
+		// A goroutine that outlives its test races the next test's writes
+		// to globals such as log.Logger.
 		select {
 		case <-serveDone:
-		case <-time.After(2 * time.Second):
+		case <-time.After(30 * time.Second):
+			t.Error("serveLongPoll did not return")
 		}
-
-		_ = app.mapBatcher.RemoveNode(node.ID, dummyCh)
 	})
 
 	assert.Eventually(t, func() bool {
@@ -872,7 +872,7 @@ func TestGitHubIssue3129_BlockedWriteSessionLifecycle(t *testing.T) {
 			app.mapBatcher.Close()
 			require.NoError(t, app.state.Close())
 
-			reloadedState, err := state.NewState(app.cfg)
+			reloadedState, err := state.NewState(t.Context(), app.cfg)
 			require.NoError(t, err)
 
 			app.state = reloadedState
@@ -911,7 +911,8 @@ func TestGitHubIssue3129_BlockedWriteSessionLifecycle(t *testing.T) {
 
 				select {
 				case <-serveDone:
-				case <-time.After(2 * time.Second):
+				case <-time.After(30 * time.Second):
+					t.Error("serveLongPoll did not return")
 				}
 			})
 
@@ -924,7 +925,7 @@ func TestGitHubIssue3129_BlockedWriteSessionLifecycle(t *testing.T) {
 			streamsClosed := make(chan struct{})
 
 			go func() {
-				app.clientStreamsOpen.Wait()
+				app.clientStreams.wait(context.Background())
 				close(streamsClosed)
 			}()
 
@@ -1005,7 +1006,7 @@ func TestDeletedNodeEndsLongPoll(t *testing.T) {
 	app.mapBatcher.Close()
 	require.NoError(t, app.state.Close())
 
-	reloadedState, err := state.NewState(app.cfg)
+	reloadedState, err := state.NewState(t.Context(), app.cfg)
 	require.NoError(t, err)
 
 	app.state = reloadedState
@@ -1060,7 +1061,7 @@ func TestDeletedNodeEndsLongPoll(t *testing.T) {
 	streamsClosed := make(chan struct{})
 
 	go func() {
-		app.clientStreamsOpen.Wait()
+		app.clientStreams.wait(context.Background())
 		close(streamsClosed)
 	}()
 
@@ -1198,7 +1199,7 @@ func TestLongPollShutdownWaitsForCleanup(t *testing.T) {
 			app.mapBatcher.Close()
 			require.NoError(t, app.state.Close())
 
-			reopened, err := state.NewState(app.cfg)
+			reopened, err := state.NewState(t.Context(), app.cfg)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = reopened.Close() })
 
@@ -1257,7 +1258,7 @@ func TestLongPollShutdownWaitsForCleanup(t *testing.T) {
 
 			go func() {
 				app.mapBatcher.Close()
-				app.clientStreamsOpen.Wait()
+				app.clientStreams.wait(context.Background())
 				close(streamsClosed)
 			}()
 
@@ -1294,7 +1295,7 @@ func TestDeletedNodeInterruptsBlockedWrite(t *testing.T) {
 	app.mapBatcher.Close()
 	require.NoError(t, app.state.Close())
 
-	reloadedState, err := state.NewState(app.cfg)
+	reloadedState, err := state.NewState(t.Context(), app.cfg)
 	require.NoError(t, err)
 
 	app.state = reloadedState
@@ -1348,4 +1349,71 @@ func TestDeletedNodeInterruptsBlockedWrite(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("deleting a node must interrupt its blocked map response write")
 	}
+}
+
+// TestMapSessionRefusedAfterShutdownStarts: once shutdown waits for the map
+// sessions, a late /machine/map on a still-open Noise tunnel is refused
+// before it touches state, instead of racing that wait.
+func TestMapSessionRefusedAfterShutdownStarts(t *testing.T) {
+	t.Parallel()
+
+	app := createTestApp(t)
+
+	user := app.state.CreateUserForTest("late-session-user")
+	pak, err := app.state.CreatePreAuthKey(user.TypedID(), false, false, nil, nil)
+	require.NoError(t, err)
+
+	nodeKey := key.NewNode()
+
+	_, err = app.handleRegister(context.Background(), tailcfg.RegisterRequest{
+		Auth:     &tailcfg.RegisterResponseAuth{AuthKey: pak.Key},
+		NodeKey:  nodeKey.Public(),
+		Hostinfo: &tailcfg.Hostinfo{Hostname: "late-session-node"},
+		Expiry:   time.Now().Add(24 * time.Hour),
+	}, key.NewMachine().Public())
+	require.NoError(t, err)
+
+	nodeView, ok := app.state.GetNodeByNodeKey(nodeKey.Public())
+	require.True(t, ok)
+
+	app.clientStreams.close()
+
+	writer := &recordingResponseWriter{}
+	session := app.newMapSession(context.Background(), tailcfg.MapRequest{
+		NodeKey: nodeView.NodeKey(),
+		Stream:  true,
+		Version: tailcfg.CapabilityVersion(100),
+	}, writer, nodeView)
+
+	session.serveLongPoll()
+
+	assert.Equal(t, http.StatusServiceUnavailable, writer.statusCode())
+
+	nv, ok := app.state.GetNodeByID(nodeView.ID())
+	require.True(t, ok)
+	assert.False(t, nv.IsOnline().Get(), "a refused session must not connect the node")
+}
+
+// TestSessionsCloseDoesNotRaceWait: add after close fails, so a session
+// starting during shutdown cannot Add to a WaitGroup being waited on.
+func TestSessionsCloseDoesNotRaceWait(t *testing.T) {
+	t.Parallel()
+
+	var s sessions
+
+	var started sync.WaitGroup
+
+	for range 50 {
+		started.Go(func() {
+			if s.add() {
+				s.done()
+			}
+		})
+	}
+
+	s.close()
+	s.wait(t.Context())
+	assert.False(t, s.add(), "add after close")
+
+	started.Wait()
 }

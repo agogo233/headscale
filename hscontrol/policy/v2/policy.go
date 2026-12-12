@@ -1,10 +1,12 @@
 package v2
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net/netip"
 	"slices"
@@ -20,6 +22,7 @@ import (
 	"github.com/juanfont/headscale/hscontrol/util/zlog/zf"
 	"github.com/puzpuzpuz/xsync/v4"
 	"github.com/rs/zerolog/log"
+	"github.com/tailscale/hujson"
 	"go4.org/netipx"
 	"tailscale.com/net/tsaddr"
 	"tailscale.com/tailcfg"
@@ -33,6 +36,46 @@ var ErrInvalidTagOwner = errors.New("tag owner is not an Alias")
 
 // ErrPolicyEmpty is returned by [PolicyManager.SetPolicy] for a zero-length policy.
 var ErrPolicyEmpty = errors.New(`policy is empty, use "{}" to allow all`)
+
+// ErrPolicyNotObject is a policy text whose value is not an object, such as
+// null, a list or a string.
+var ErrPolicyNotObject = errors.New("the policy must be an object, such as {}")
+
+// ErrPolicyNUL is a policy text with a NUL byte, which PostgreSQL cannot
+// store, even in a comment.
+var ErrPolicyNUL = errors.New("the text has a NUL byte, which a policy cannot hold; remove it")
+
+// CheckPolicyText is what the text b is as a policy, the one answer that
+// start-up, a reload, the watch of the file and a write of API v0 give for
+// the same bytes: [ErrPolicyNUL], placed, for a text with a NUL byte,
+// [ErrPolicyEmpty] for a text that is empty or only white space,
+// [ErrPolicyNotObject], placed, for a value that is not an object, nil
+// otherwise. A text that does not parse is nil here; the parse says why. The
+// older APIs keep taking null, which installs no policy.
+func CheckPolicyText(b []byte) error {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		line, col := lineColumn(b, i)
+
+		return &placedError{err: ErrPolicyNUL, message: ErrPolicyNUL.Error(), line: line, column: col}
+	}
+
+	ast, err := hujson.Parse(bytes.Clone(b))
+	if err != nil {
+		if len(bytes.TrimSpace(b)) == 0 {
+			return ErrPolicyEmpty
+		}
+
+		return nil
+	}
+
+	if ast.Value.Kind() == '{' {
+		return nil
+	}
+
+	line, col := lineColumn(b, ast.StartOffset)
+
+	return &placedError{err: ErrPolicyNotObject, message: ErrPolicyNotObject.Error(), line: line, column: col}
+}
 
 type PolicyManager struct {
 	// RWMutex, not Mutex, so concurrent map generation does not serialise on
@@ -137,38 +180,40 @@ type filterAndPolicy struct {
 // Missing-user tokens stay tolerant. Empty users → no-op for
 // syntax-only checks.
 func validateUserReferences(pol *Policy, users types.Users) error {
-	if pol == nil || len(users) == 0 {
-		return nil
-	}
-
 	var errs []error
 
-	check := func(u *Username) {
-		if u == nil {
+	for u, matches := range ambiguousUsers(pol, users) {
+		_, err := u.resolveUser(users)
+		errs = append(errs, &ambiguousUserError{err: err, token: string(*u), users: matches})
+	}
+
+	return multierr.New(errs...)
+}
+
+// ambiguousUsers yields every place pol names a user that more than one of
+// users matches, with those users.
+func ambiguousUsers(pol *Policy, users types.Users) iter.Seq2[*Username, types.Users] {
+	return func(yield func(*Username, types.Users) bool) {
+		if pol == nil || len(users) == 0 {
 			return
 		}
 
-		_, err := u.resolveUser(users)
-		if err != nil && errors.Is(err, ErrMultipleUsersFound) {
-			errs = append(errs, err)
-		}
-	}
+		pol.walkUsernames(func(u *Username) bool {
+			matches := u.matches(users)
 
-	checkAlias := func(a Alias) {
-		if u, ok := a.(*Username); ok {
-			check(u)
-		}
+			return len(matches) < 2 || yield(u, matches)
+		})
 	}
+}
 
-	checkOwner := func(o Owner) {
-		if u, ok := o.(*Username); ok {
-			check(u)
-		}
-	}
+// walkUsernames calls fn with every user token in pol that names users,
+// until fn returns false.
+func (pol *Policy) walkUsernames(fn func(*Username) bool) {
+	ok := true
 
-	checkAutoApprover := func(aa AutoApprover) {
-		if u, ok := aa.(*Username); ok {
-			check(u)
+	check := func(v any) {
+		if u, isUser := v.(*Username); ok && isUser && u != nil {
+			ok = fn(u)
 		}
 	}
 
@@ -180,57 +225,76 @@ func validateUserReferences(pol *Policy, users types.Users) error {
 
 	for _, owners := range pol.TagOwners {
 		for _, o := range owners {
-			checkOwner(o)
+			check(o)
 		}
 	}
 
 	for _, approvers := range pol.AutoApprovers.Routes {
 		for _, aa := range approvers {
-			checkAutoApprover(aa)
+			check(aa)
 		}
 	}
 
 	for _, aa := range pol.AutoApprovers.ExitNode {
-		checkAutoApprover(aa)
+		check(aa)
 	}
 
 	for _, acl := range pol.ACLs {
 		for _, src := range acl.Sources {
-			checkAlias(src)
+			check(src)
 		}
 
 		for _, dst := range acl.Destinations {
-			checkAlias(dst.Alias)
+			check(dst.Alias)
 		}
 	}
 
 	for _, grant := range pol.Grants {
 		for _, src := range grant.Sources {
-			checkAlias(src)
+			check(src)
 		}
 
 		for _, dst := range grant.Destinations {
-			checkAlias(dst)
+			check(dst)
 		}
 	}
 
 	for _, attr := range pol.NodeAttrs {
 		for _, target := range attr.Targets {
-			checkAlias(target)
+			check(target)
 		}
 	}
 
 	for _, ssh := range pol.SSHs {
 		for _, src := range ssh.Sources {
-			checkAlias(src)
+			check(src)
 		}
 
 		for _, dst := range ssh.Destinations {
-			checkAlias(dst)
+			check(dst)
 		}
 	}
+}
 
-	return multierr.New(errs...)
+// AmbiguousUsers is every user token of the policy in force that more than
+// one user matches, sorted. Such a token matches nobody.
+func (pm *PolicyManager) AmbiguousUsers() []string {
+	if pm == nil {
+		return nil
+	}
+
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	var tokens []string
+
+	for u := range ambiguousUsers(pm.pol, pm.users) {
+		tokens = append(tokens, string(*u))
+	}
+
+	slices.Sort(tokens)
+
+	return slices.Compact(tokens)
 }
 
 // NewPolicyManager creates a new [PolicyManager] from a policy file and a list of users and nodes.
@@ -710,7 +774,7 @@ func (pm *PolicyManager) SetPolicy(polB []byte) (bool, error) {
 
 	pol, err := unmarshalPolicy(polB)
 	if err != nil {
-		return false, fmt.Errorf("parsing policy: %w", err)
+		return false, &contextError{context: "parsing policy", err: err, beforeTests: true}
 	}
 
 	pm.mu.RLock()
@@ -719,7 +783,7 @@ func (pm *PolicyManager) SetPolicy(polB []byte) (bool, error) {
 
 	err = validateUserReferences(pol, users)
 	if err != nil {
-		return false, fmt.Errorf("validating policy user references: %w", err)
+		return false, &contextError{context: "validating policy user references", err: err, beforeTests: true}
 	}
 
 	// SetPolicy is the user-write boundary. Tests evaluate against a
@@ -772,6 +836,98 @@ func (pm *PolicyManager) SetPolicy(polB []byte) (bool, error) {
 	// Reloading the same bytes leaves changed false, so each policy warns once.
 	if changed {
 		warnMalformedNextDNSAttrs(pol)
+	}
+
+	return changed, nil
+}
+
+// PreparedPolicy is a policy that passed every check of a write, its tests
+// included, ready for [PolicyManager.InstallPolicy]. A nil policy inside is
+// "no policy", which only [PolicyManager.InstallPolicy] hands out.
+type PreparedPolicy struct {
+	pol *Policy
+}
+
+// PreparePolicy runs every check of a policy write of b against users and
+// nodes on a throwaway manager, tests included, and keeps the parsed policy
+// so that an install need not run them again.
+func PreparePolicy(b []byte, users types.Users, nodes views.Slice[types.NodeView]) (*PreparedPolicy, error) {
+	pm, err := NewPolicyManager(nil, users, nodes)
+	if err != nil {
+		return nil, fmt.Errorf("creating policy manager: %w", err)
+	}
+
+	_, err = pm.SetPolicy(b)
+	if err != nil {
+		return nil, err
+	}
+
+	// SSH rules compile per node, so without nodes this cannot catch every
+	// case. The base URL only fills check-action URLs, which nothing reads.
+	if nodes.Len() > 0 {
+		_, err = pm.SSHPolicy("", nodes.At(0))
+		if err != nil {
+			return nil, fmt.Errorf("verifying SSH rules: %w", err)
+		}
+	}
+
+	return &PreparedPolicy{pol: pm.pol}, nil
+}
+
+// PolicyInForce is the policy in force, for [PolicyManager.RestorePolicy];
+// nil inside is no policy.
+func (pm *PolicyManager) PolicyInForce() *PreparedPolicy {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	return &PreparedPolicy{pol: pm.pol}
+}
+
+// InstallPolicy puts p in force. Its tests ran in [PreparePolicy]; only the
+// check that depends on the users of this moment runs again, so the time
+// the lock is held does not depend on how many tests p has.
+func (pm *PolicyManager) InstallPolicy(p *PreparedPolicy) (bool, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	err := validateUserReferences(p.pol, pm.users)
+	if err != nil {
+		return false, &contextError{context: "validating policy user references", err: err}
+	}
+
+	changed, err := pm.swapLocked(p.pol)
+	if err != nil {
+		return false, err
+	}
+
+	if changed {
+		warnMalformedNextDNSAttrs(p.pol)
+	}
+
+	return changed, nil
+}
+
+// RestorePolicy puts back what [PolicyManager.PolicyInForce] returned,
+// checking nothing: it was in force, and the users may have changed under
+// it since. It recompiles it as every user and node change does, so it
+// fails only where those would fail for it too.
+func (pm *PolicyManager) RestorePolicy(p *PreparedPolicy) (bool, error) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	return pm.swapLocked(p.pol)
+}
+
+// swapLocked compiles pol in place of pm.pol; on failure pm stays as it was.
+func (pm *PolicyManager) swapLocked(pol *Policy) (bool, error) {
+	prev := pm.pol
+	pm.pol = pol
+
+	changed, err := pm.updateLocked()
+	if err != nil {
+		pm.pol = prev
+
+		return false, err
 	}
 
 	return changed, nil
@@ -1501,27 +1657,40 @@ func (pm *PolicyManager) UserCanHaveTag(user types.UserView, tag string) bool {
 // tag:k8s keys when the policy declares "tag:k8s": ["tag:k8s-operator"]. It is
 // purely tag-relational and does not consult node IPs.
 func (pm *PolicyManager) TagOwnedByTags(tag string, ownerTags []string) bool {
+	return slices.Contains(pm.TagsOwnedByTags(ownerTags), tag)
+}
+
+// TagsOwnedByTags returns every tag a credential holding ownerTags may apply:
+// ownerTags, and each tag whose tagOwners list one of them, one step and no
+// further. Sorted, without duplicates. It is the one place of that rule:
+// [PolicyManager.TagOwnedByTags] asks it, and GET /me shows it. A nil
+// manager allows nothing.
+func (pm *PolicyManager) TagsOwnedByTags(ownerTags []string) []string {
 	if pm == nil {
-		return false
+		return nil
 	}
 
-	// A credential may always apply a tag it directly holds; this needs no policy.
-	if slices.Contains(ownerTags, tag) {
-		return true
-	}
+	out := slices.Clone(ownerTags)
 
 	pm.mu.RLock()
-	defer pm.mu.RUnlock()
 
-	if pm.pol == nil {
-		return false
+	if pm.pol != nil {
+		for tag, owners := range pm.pol.TagOwners {
+			if slices.ContainsFunc(owners, func(owner Owner) bool {
+				ot, ok := owner.(*Tag)
+
+				return ok && slices.Contains(ownerTags, string(*ot))
+			}) {
+				out = append(out, string(tag))
+			}
+		}
 	}
 
-	return slices.ContainsFunc(pm.pol.TagOwners[Tag(tag)], func(owner Owner) bool {
-		ot, ok := owner.(*Tag)
+	pm.mu.RUnlock()
 
-		return ok && slices.Contains(ownerTags, string(*ot))
-	})
+	slices.Sort(out)
+
+	return slices.Compact(out)
 }
 
 // userMatchesOwner checks if a user matches a tag owner entry.
@@ -1566,6 +1735,29 @@ func (pm *PolicyManager) userMatchesOwner(user types.UserView, owner Owner) bool
 	default:
 		return false
 	}
+}
+
+// PolicyTags returns every tag in tagOwners, sorted. A nil manager has
+// none.
+func (pm *PolicyManager) PolicyTags() []string {
+	if pm == nil {
+		return []string{}
+	}
+
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	out := []string{}
+
+	if pm.pol != nil {
+		for tag := range pm.pol.TagOwners {
+			out = append(out, string(tag))
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 // TagExists reports whether the given tag is defined in the policy.
@@ -1861,89 +2053,83 @@ func (pm *PolicyManager) ViaRoutesForPeer(viewer, peer types.NodeView) types.Via
 	// Detect prefixes that should fall back to HA primary election
 	// rather than per-viewer via steering. Two conditions trigger this:
 	//
-	// 1. Multi-router via: a via grant's tag matches multiple peers
-	//    advertising the same prefix.
+	// 1. Multi-router via: the via tags of the viewer's grants match
+	//    multiple peers advertising the same prefix.
 	// 2. Regular grant overlap: a non-via grant also covers the same
 	//    prefix for this viewer.
 	//
 	// When neither condition is met, per-viewer via steering applies.
 	if len(result.Include) > 0 || len(result.Exclude) > 0 {
-		// Multi-router via election: when a via grant's tag matches
-		// multiple peers advertising the same prefix, only the available
-		// peer with the oldest control session (lower ID on a tie) keeps
-		// the prefix in Include, as the global election picks. The others
-		// move to Exclude. With no available router, the lowest ID keeps the
+		// Multi-router via election: when the via tags match multiple peers
+		// advertising the same prefix, only the available peer with the
+		// oldest control session (lower ID on a tie) keeps the prefix in
+		// Include, as the global election picks. The others move to
+		// Exclude. With no available router, the lowest ID keeps the
 		// prefix so the viewer still gets exactly one route.
 		//
-		// Unlike the global [tailcfg.Node.PrimaryRoutes] election
-		// (routes/primary.go), which picks one primary across ALL
-		// advertisers of a prefix, this election is scoped to the via tag.
-		// Two via grants with different tags (e.g., tag:ha-a vs tag:ha-b)
-		// each elect their own winner independently.
-		//
-		// Only process via grants where the viewer matches the source,
-		// otherwise grants for other viewer groups would incorrectly
-		// demote the peer.
-		for i, grant := range grants {
-			if !grant.HasVia() {
-				continue
-			}
+		// The candidates are the union over every via grant whose source
+		// matches the viewer and whose destination covers the prefix: SaaS
+		// elects one router per prefix per viewer, so two grants with
+		// different via tags must not each elect their own winner and
+		// demote the other's.
+		for _, included := range slices.Clone(result.Include) {
+			var (
+				viaPrimaryID, viaFallbackID types.NodeID
+				viaPrimarySince             time.Time
+			)
 
-			if !matchViewer(i) {
-				continue
-			}
-
-			// Elect per matched route, not per dst — a peer can only
-			// be primary for a prefix it actually advertises, and one
-			// dst may cover multiple distinct routes. The election
-			// does not depend on which dst matched, so each included
-			// route is looked at once per grant.
-			for _, included := range slices.Clone(result.Include) {
-				if !slices.ContainsFunc(resolvedDstPrefixes[i], included.Overlaps) {
+			for _, node := range pm.nodes.All() {
+				if !node.Approved() || !slices.Contains(node.SubnetRoutes(), included) {
 					continue
 				}
 
-				var (
-					viaPrimaryID, viaFallbackID types.NodeID
-					viaPrimarySince             time.Time
+				eligible := false
+
+				for i, grant := range grants {
+					if grant.HasVia() && matchViewer(i) &&
+						slices.ContainsFunc(resolvedDstPrefixes[i], included.Overlaps) &&
+						slices.ContainsFunc(grant.Via, func(t Tag) bool {
+							return node.HasTag(string(t))
+						}) {
+						eligible = true
+
+						break
+					}
+				}
+
+				if !eligible {
+					continue
+				}
+
+				if viaFallbackID == 0 || node.ID() < viaFallbackID {
+					viaFallbackID = node.ID()
+				}
+
+				var since time.Time
+
+				if pm.routerSession != nil {
+					var ok bool
+					if since, ok = pm.routerSession(node.ID()); !ok {
+						continue
+					}
+				}
+
+				if isPreferredViaPrimary(node, since, viaPrimaryID, viaPrimarySince) {
+					viaPrimaryID, viaPrimarySince = node.ID(), since
+				}
+			}
+
+			if viaPrimaryID == 0 {
+				viaPrimaryID = viaFallbackID
+			}
+
+			if viaPrimaryID != 0 && peer.ID() != viaPrimaryID {
+				result.Include = slices.DeleteFunc(
+					result.Include,
+					func(p netip.Prefix) bool { return p == included },
 				)
-
-				for _, viaTag := range grant.Via {
-					for _, node := range pm.nodes.All() {
-						if node.HasTag(string(viaTag)) &&
-							slices.Contains(node.SubnetRoutes(), included) {
-							if viaFallbackID == 0 || node.ID() < viaFallbackID {
-								viaFallbackID = node.ID()
-							}
-
-							var since time.Time
-
-							if pm.routerSession != nil {
-								var ok bool
-								if since, ok = pm.routerSession(node.ID()); !ok {
-									continue
-								}
-							}
-
-							if isPreferredViaPrimary(node, since, viaPrimaryID, viaPrimarySince) {
-								viaPrimaryID, viaPrimarySince = node.ID(), since
-							}
-						}
-					}
-				}
-
-				if viaPrimaryID == 0 {
-					viaPrimaryID = viaFallbackID
-				}
-
-				if viaPrimaryID != 0 && peer.ID() != viaPrimaryID {
-					result.Include = slices.DeleteFunc(
-						result.Include,
-						func(p netip.Prefix) bool { return p == included },
-					)
-					if !slices.Contains(result.Exclude, included) {
-						result.Exclude = append(result.Exclude, included)
-					}
+				if !slices.Contains(result.Exclude, included) {
+					result.Exclude = append(result.Exclude, included)
 				}
 			}
 		}

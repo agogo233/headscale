@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"time"
 
+	"github.com/juanfont/headscale/hscontrol/db"
 	"github.com/juanfont/headscale/hscontrol/state"
 	"github.com/juanfont/headscale/hscontrol/util"
 	"github.com/rs/zerolog/log"
@@ -38,13 +40,14 @@ var errEmbeddedNeedsLogin = errors.New("embedded node needs login")
 
 // newEmbeddedNode starts a tsnet node named hostname with tag on headscale's
 // own tailnet and keeps it joined until ctx ends. dir holds its identity; dial
-// reaches the control server at controlURL. The caller closes the server.
+// reaches the control server at controlURL. The caller closes the server
+// after ending ctx and calling the returned wait: re-joining writes state.
 func newEmbeddedNode(
 	ctx context.Context,
 	st *state.State,
 	dial netx.DialFunc,
 	controlURL, dir, hostname, tag string,
-) (*tsnet.Server, error) {
+) (*tsnet.Server, func(), error) {
 	// Headscale tells clients to stop log upload, but only once connected.
 	envknob.SetNoLogsNoSupport()
 
@@ -52,7 +55,7 @@ func newEmbeddedNode(
 
 	stateStore, err := store.New(logf, filepath.Join(dir, "tailscaled.state"))
 	if err != nil {
-		return nil, fmt.Errorf("opening state for %s: %w", hostname, err)
+		return nil, nil, fmt.Errorf("opening state for %s: %w", hostname, err)
 	}
 
 	// Mint only when headscale does not know this identity, so restarts do not
@@ -64,7 +67,7 @@ func newEmbeddedNode(
 
 		authKey, err = mintEmbeddedKey(st, tag)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -83,12 +86,14 @@ func newEmbeddedNode(
 	if err != nil {
 		ts.Close()
 
-		return nil, fmt.Errorf("joining %s to the tailnet: %w", hostname, err)
+		return nil, nil, fmt.Errorf("joining %s to the tailnet: %w", hostname, err)
 	}
 
-	go keepEmbeddedNodeJoined(ctx, st, ts, tag)
+	var joined sync.WaitGroup
 
-	return ts, nil
+	joined.Go(func() { keepEmbeddedNodeJoined(ctx, st, ts, tag) })
+
+	return ts, joined.Wait, nil
 }
 
 // embeddedNodeRegistered reports whether headscale holds a node with tag for
@@ -118,7 +123,11 @@ func embeddedNodeRegistered(st *state.State, stateStore ipn.StateStore, tag stri
 func mintEmbeddedKey(st *state.State, tag string) (string, error) {
 	exp := time.Now().Add(embeddedKeyTTL)
 
-	pak, err := st.CreatePreAuthKey(nil, false, false, &exp, []string{tag})
+	// Headscale's own node must not wait for an administrator.
+	_, pak, err := st.CreateAuthKeyIf(
+		db.NewPreAuthKey{Tags: []string{tag}, Expiration: &exp, Preapproved: true},
+		func(state.TagPolicy) error { return nil },
+	)
 	if err != nil {
 		return "", fmt.Errorf("minting key for %s: %w", tag, err)
 	}

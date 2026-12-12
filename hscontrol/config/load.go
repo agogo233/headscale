@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
+	"github.com/juanfont/headscale/cmdline/duration"
 	hsdns "github.com/juanfont/headscale/hscontrol/dns"
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/juanfont/headscale/hscontrol/util"
@@ -27,7 +28,6 @@ import (
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/confmap"
 	"github.com/knadh/koanf/v2"
-	"github.com/prometheus/common/model"
 	"github.com/tailscale/hujson"
 )
 
@@ -59,6 +59,7 @@ var reservedEnvNames = []string{
 type configSource struct {
 	k         *koanf.Koanf
 	file      string
+	read      read
 	fileBytes []byte
 	// keys is the file parsed for the positions of its keys, or nil.
 	keys     *keyNode
@@ -435,7 +436,30 @@ type Loaded struct {
 // removed and unknown file keys, and decodes them. It does not validate:
 // see [Validate].
 func Load(path string, isFile bool, environ []string) (*Loaded, error) {
-	s, err := newConfigSource(path, isFile, environ)
+	return load(path, isFile, read{}, environ)
+}
+
+// LoadData is [Load] of a configuration that the caller read, such as
+// stdin: name names it in messages, ext (".yaml", ".hujson", ...) names its
+// format, and paths in it are relative to the working directory.
+func LoadData(name, ext string, data []byte, environ []string) (*Loaded, error) {
+	if data == nil {
+		data = []byte{}
+	}
+
+	return load(name, true, read{data: data, ext: ext}, environ)
+}
+
+// read is how loadFile gets the file: data in the format ext when a caller
+// read it, else at most limit bytes of the file (0 is no limit).
+type read struct {
+	data  []byte
+	ext   string
+	limit int64
+}
+
+func load(path string, isFile bool, r read, environ []string) (*Loaded, error) {
+	s, err := newConfigSource(path, isFile, r, environ)
 
 	l := &Loaded{File: s.file, Warnings: s.warnings}
 	if err != nil {
@@ -453,8 +477,8 @@ func Load(path string, isFile bool, environ []string) (*Loaded, error) {
 // newConfigSource loads defaults, the config file found via path/isFile and
 // environ (os.Environ form), and rejects removed and unknown file keys. The
 // source is returned with what it found even on error.
-func newConfigSource(path string, isFile bool, environ []string) (*configSource, error) {
-	s := &configSource{k: koanf.New("."), envVars: map[string]string{}}
+func newConfigSource(path string, isFile bool, r read, environ []string) (*configSource, error) {
+	s := &configSource{k: koanf.New("."), envVars: map[string]string{}, read: r}
 	s.file = findConfigFile(path, isFile, environ)
 
 	d := Default()
@@ -481,21 +505,29 @@ func newConfigSource(path string, isFile bool, environ []string) (*configSource,
 // loadFile reads and parses s.file. What the file says fails as a
 // ConfigError, which serve does not retry; only reading it fails otherwise.
 func (s *configSource) loadFile() error {
-	parser, err := configParser(s.file)
+	ext := filepath.Ext(s.file)
+	if s.read.data != nil {
+		ext = s.read.ext
+	}
+
+	parser, err := configParser(ext)
 	if err != nil {
 		return &types.ConfigError{Reason: fmt.Sprintf("%s (%s)", err, s.file), Cause: err}
 	}
 
-	raw, err := os.ReadFile(s.file)
-	if err != nil {
-		return fmt.Errorf("fatal error reading config file: %w", err)
+	raw := s.read.data
+	if raw == nil {
+		raw, err = readFile(s.file, s.read.limit)
+		if err != nil {
+			return fmt.Errorf("fatal error reading config file: %w", err)
+		}
 	}
 
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
 
-	if strings.EqualFold(filepath.Ext(s.file), ".hujson") {
+	if strings.EqualFold(ext, ".hujson") {
 		// Comments and trailing commas become spaces, so line numbers, and
 		// error positions with them, still point into the file.
 		raw, err = hujson.Standardize(raw)
@@ -512,7 +544,7 @@ func (s *configSource) loadFile() error {
 	if err != nil {
 		return &types.ConfigError{
 			Reason: "cannot parse config file " + s.file,
-			Detail: parseDetail(filepath.Ext(s.file), s.fileBytes, err),
+			Detail: parseDetail(ext, s.fileBytes, err),
 		}
 	}
 
@@ -1133,7 +1165,7 @@ func providerText(v any) any {
 // config file's directory, or the working directory without a file.
 func (s *configSource) configDir() string {
 	dir := "."
-	if s.file != "" {
+	if s.file != "" && s.read.data == nil {
 		dir = filepath.Dir(s.file)
 	}
 
@@ -1323,8 +1355,6 @@ func scalarHook(from, to reflect.Value) (any, error) {
 }
 
 func toDuration(v reflect.Value) (any, error) {
-	unit := &types.ConfigError{Reason: "needs a unit", Hint: `write the unit, e.g. "30s", "5m" or "90d"`}
-
 	if v.Kind() != reflect.String {
 		if _, ok := util.ScalarText(v); !ok || v.Kind() == reflect.Bool {
 			return v.Interface(), nil
@@ -1334,27 +1364,36 @@ func toDuration(v reflect.Value) (any, error) {
 			return time.Duration(0), nil
 		}
 
-		return nil, unit
+		return nil, noUnit()
 	}
 
-	s := v.String()
+	d, err := ParseDuration(v.String())
+	if err != nil {
+		return nil, err
+	}
 
-	d, err := time.ParseDuration(s)
-	if err == nil {
+	return d, nil
+}
+
+const unitHint = `write the unit, e.g. "30s", "5m" or "90d"`
+
+func noUnit() error { return &types.ConfigError{Reason: "needs a unit", Hint: unitHint} }
+
+// ParseDuration reads a duration as the config file writes it, in the
+// grammar of the CLI's time values (duration.Parse), so a duration
+// means the same in both.
+func ParseDuration(s string) (time.Duration, error) {
+	d, ok := duration.Parse(s)
+	if ok {
 		return d, nil
 	}
 
-	md, err := model.ParseDuration(s)
+	_, err := strconv.ParseFloat(s, 64)
 	if err == nil {
-		return time.Duration(md), nil
+		return 0, noUnit()
 	}
 
-	_, err = strconv.ParseFloat(s, 64)
-	if err == nil {
-		return nil, unit
-	}
-
-	return nil, &types.ConfigError{Reason: "is not a duration", Hint: unit.Hint}
+	return 0, &types.ConfigError{Reason: "is not a duration", Hint: unitHint}
 }
 
 func toBool(v reflect.Value) (any, error) {

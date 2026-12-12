@@ -67,10 +67,9 @@ runs:
             region_name: Headscale Embedded DERP
             stun_listen_addr: 0.0.0.0:3478
             private_key_path: /tmp/hs/derp.key
-            automatically_add_embedded_derp_region: true
+            add_region_to_map: true
           urls: []
-          auto_update_enabled: false
-          update_frequency: 1m
+          refresh_interval: 0
         database:
           type: sqlite
           sqlite:
@@ -102,9 +101,8 @@ runs:
         curl -fsS --retry 60 --retry-delay 1 --retry-all-errors --cacert /tmp/hs/tls.crt \
           "${URL}/health" || { cat /tmp/hs/serve.log; exit 1; }
 
-        # Not UID: that is a readonly bash builtin.
-        USERID=$(./result/bin/headscale users create ci -o json | jq -r .id)
-        PREAUTH=$(./result/bin/headscale preauthkeys create --user "$USERID" --reusable)
+        ./result/bin/headscale users create ci >/dev/null
+        PREAUTH=$(./result/bin/headscale auth keys create ci --reusable)
 
         echo "::add-mask::$PREAUTH"
         {
@@ -120,9 +118,9 @@ runs:
         PREAUTH: ${{ steps.bootstrap.outputs.preauth }}
       run: |
         set -euo pipefail
-        # Pinned via flake.lock and kept off PATH, so the action's own tailscale
+        # Pinned via the tack lock and kept off PATH, so the action's own tailscale
         # stays the one `tailscale` resolves to in later steps.
-        nix build --inputs-from . nixpkgs#tailscale -o /tmp/pre-ts
+        nix build --impure --expr '(import ./.tack { }).nixpkgs.legacyPackages.${builtins.currentSystem}.tailscale' -o /tmp/pre-ts
 
         # Userspace networking: no tun/root needed. Distinct port so it does not
         # collide with the action's own tailscaled later in the join jobs.

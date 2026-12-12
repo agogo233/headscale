@@ -783,10 +783,13 @@ func doSSHCheckWithTimeout(
 
 	peerFQDN, _ := peer.FQDN()
 
+	// stderr also goes to a file while ssh runs: the check's banner names
+	// the auth URL, which findSSHCheckAuthID reads from there.
 	command := []string{
-		"/usr/bin/ssh", "-o StrictHostKeyChecking=no", "-o ConnectTimeout=30",
-		fmt.Sprintf("%s@%s", "ssh-it-user", peerFQDN),
-		"'hostname'",
+		"sh", "-c", fmt.Sprintf(
+			"/usr/bin/ssh -o StrictHostKeyChecking=no -o ConnectTimeout=30 %s@%s hostname 2>%s; rc=$?; cat %s >&2; exit $rc",
+			"ssh-it-user", peerFQDN, sshCheckStderr, sshCheckStderr,
+		),
 	}
 
 	log.Printf(
@@ -808,37 +811,35 @@ func doSSHCheckWithTimeout(
 	return ch
 }
 
-// findSSHCheckAuthID polls headscale container logs for the SSH action auth-id.
-// The SSH action handler logs "SSH action follow-up" with the auth_id on the
-// follow-up request (where auth_id is non-empty).
-func findSSHCheckAuthID(t *testing.T, headscale ControlServer) string {
+// sshCheckStderr is where doSSHCheck keeps the stderr of ssh as it runs.
+const sshCheckStderr = "/tmp/ssh-check.stderr"
+
+// sshCheckAuthIDs is every auth ID in the banners client's running SSH
+// check printed, oldest first. The server writes the ID nowhere else a test
+// can read: it is a secret, and its log names the kind only.
+func sshCheckAuthIDs(client TailscaleClient) ([]string, error) {
+	stdout, _, err := client.Execute([]string{"cat", sshCheckStderr})
+
+	return authIDPattern.FindAllString(stdout, -1), err
+}
+
+// findSSHCheckAuthID polls the stderr of client's SSH check for the auth
+// ID the check's banner names.
+func findSSHCheckAuthID(t *testing.T, client TailscaleClient) string {
 	t.Helper()
 
 	var authID string
 
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
-		_, stderr, err := headscale.ReadLog()
+		ids, err := sshCheckAuthIDs(client)
 		assert.NoError(c, err)
 
-		for line := range strings.SplitSeq(stderr, "\n") {
-			if !strings.Contains(line, "SSH action follow-up") {
-				continue
-			}
-
-			if idx := strings.Index(line, "auth_id="); idx != -1 {
-				start := idx + len("auth_id=")
-
-				end := strings.IndexByte(line[start:], ' ')
-				if end == -1 {
-					end = len(line[start:])
-				}
-
-				authID = line[start : start+end]
-			}
+		if len(ids) > 0 {
+			authID = ids[len(ids)-1]
 		}
 
-		assert.NotEmpty(c, authID, "auth-id not found in headscale logs")
-	}, integrationutil.ScaledTimeout(10*time.Second), integrationutil.SlowPoll, "waiting for SSH check auth-id in headscale logs")
+		assert.NotEmpty(c, authID, "auth-id not found in the SSH check banner")
+	}, integrationutil.ScaledTimeout(10*time.Second), integrationutil.SlowPoll, "waiting for SSH check auth-id in the banner")
 
 	return authID
 }
@@ -911,12 +912,11 @@ func sshCheckPolicyWithPeriod(period time.Duration) *policyv2.Policy {
 	}
 }
 
-// findNewSSHCheckAuthID polls headscale logs for an SSH check auth-id
-// that differs from excludeID. Used to verify re-authentication after
-// session expiry.
+// findNewSSHCheckAuthID polls the stderr of client's SSH check for an
+// auth ID that differs from excludeID. Used to verify re-authentication.
 func findNewSSHCheckAuthID(
 	t *testing.T,
-	headscale ControlServer,
+	client TailscaleClient,
 	excludeID string,
 ) string {
 	t.Helper()
@@ -924,30 +924,16 @@ func findNewSSHCheckAuthID(
 	var authID string
 
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
-		_, stderr, err := headscale.ReadLog()
+		ids, err := sshCheckAuthIDs(client)
 		assert.NoError(c, err)
 
-		for line := range strings.SplitSeq(stderr, "\n") {
-			if !strings.Contains(line, "SSH action follow-up") {
-				continue
-			}
-
-			if idx := strings.Index(line, "auth_id="); idx != -1 {
-				start := idx + len("auth_id=")
-
-				end := strings.IndexByte(line[start:], ' ')
-				if end == -1 {
-					end = len(line[start:])
-				}
-
-				id := line[start : start+end]
-				if id != excludeID {
-					authID = id
-				}
+		for _, id := range ids {
+			if id != excludeID {
+				authID = id
 			}
 		}
 
-		assert.NotEmpty(c, authID, "new auth-id not found in headscale logs")
+		assert.NotEmpty(c, authID, "new auth-id not found in the SSH check banner")
 	}, integrationutil.ScaledTimeout(10*time.Second), integrationutil.SlowPoll, "waiting for new SSH check auth-id")
 
 	return authID
@@ -986,13 +972,12 @@ func TestSSHOneUserToOneCheckModeCLI(t *testing.T) {
 	sshResult := doSSHCheck(t, client, peer)
 
 	// Find the auth-id from headscale logs
-	authID := findSSHCheckAuthID(t, headscale)
+	authID := findSSHCheckAuthID(t, client)
 
 	// Approve via CLI
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "approve",
-			"--auth-id", authID,
+			"headscale", "auth", "approve", authID,
 		},
 	)
 	require.NoError(t, err)
@@ -1104,7 +1089,7 @@ func TestSSHOneUserToOneCheckModeOIDC(t *testing.T) {
 	sshResult := doSSHCheck(t, client, peer)
 
 	// Find the auth-id from headscale logs
-	authID := findSSHCheckAuthID(t, headscale)
+	authID := findSSHCheckAuthID(t, client)
 
 	// Build auth URL and visit it to trigger OIDC flow.
 	// The mock OIDC server auto-authenticates from the user queue.
@@ -1187,9 +1172,6 @@ func TestSSHCheckModeUnapprovedTimeout(t *testing.T) {
 	user2Clients, err := scenario.ListTailscaleClients("user2")
 	requireNoErrListClients(t, err)
 
-	headscale, err := scenario.Headscale()
-	require.NoError(t, err)
-
 	err = scenario.WaitForTailscaleSync()
 	requireNoErrSync(t, err)
 
@@ -1204,7 +1186,7 @@ func TestSSHCheckModeUnapprovedTimeout(t *testing.T) {
 	sshResult := doSSHCheck(t, client, peer)
 
 	// Confirm the check flow was entered
-	_ = findSSHCheckAuthID(t, headscale)
+	_ = findSSHCheckAuthID(t, client)
 
 	// Do NOT approve — wait for cache expiry and SSH rejection
 	select {
@@ -1254,12 +1236,11 @@ func TestSSHCheckModeCheckPeriodCLI(t *testing.T) {
 
 	// === Phase 1: First SSH check — approve, verify success ===
 	sshResult := doSSHCheck(t, client, peer)
-	firstAuthID := findSSHCheckAuthID(t, headscale)
+	firstAuthID := findSSHCheckAuthID(t, client)
 
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "approve",
-			"--auth-id", firstAuthID,
+			"headscale", "auth", "approve", firstAuthID,
 		},
 	)
 	require.NoError(t, err)
@@ -1285,19 +1266,16 @@ func TestSSHCheckModeCheckPeriodCLI(t *testing.T) {
 
 	// === Phase 3: Second SSH — must re-authenticate ===
 	sshResult2 := doSSHCheck(t, client, peer)
-	secondAuthID := findNewSSHCheckAuthID(t, headscale, firstAuthID)
+	secondAuthID := findNewSSHCheckAuthID(t, client, firstAuthID)
 
-	require.NotEqual(
-		t,
-		firstAuthID,
-		secondAuthID,
+	// NotEqual would print the auth ID, which answers the check.
+	require.True(t, firstAuthID != secondAuthID, //nolint:testifylint // see above
 		"second SSH should trigger a new auth flow after checkPeriod expiry",
 	)
 
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "approve",
-			"--auth-id", secondAuthID,
+			"headscale", "auth", "approve", secondAuthID,
 		},
 	)
 	require.NoError(t, err)
@@ -1341,12 +1319,11 @@ func TestSSHCheckModeAutoApprove(t *testing.T) {
 
 	// === Phase 1: First SSH check — approve, verify success ===
 	sshResult := doSSHCheck(t, client, peer)
-	firstAuthID := findSSHCheckAuthID(t, headscale)
+	firstAuthID := findSSHCheckAuthID(t, client)
 
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "approve",
-			"--auth-id", firstAuthID,
+			"headscale", "auth", "approve", firstAuthID,
 		},
 	)
 	require.NoError(t, err)
@@ -1406,7 +1383,7 @@ func TestSSHCheckModeSessionLossReDelegates(t *testing.T) {
 	// generous window: the flow spans a full control-plane restart.
 	sshResult := doSSHCheckWithTimeout(t, client, peer, 120*time.Second)
 
-	firstAuthID := findSSHCheckAuthID(t, headscale)
+	firstAuthID := findSSHCheckAuthID(t, client)
 
 	// Restart the control plane: the in-memory auth cache is dropped
 	// (the on-disk database and keys persist), so the auth_id the
@@ -1421,16 +1398,16 @@ func TestSSHCheckModeSessionLossReDelegates(t *testing.T) {
 	// server re-delegates a fresh session instead of returning an error
 	// the client cannot recover from. A new auth_id only appears if the
 	// re-delegation happened.
-	secondAuthID := findNewSSHCheckAuthID(t, headscale, firstAuthID)
-	require.NotEqual(t, firstAuthID, secondAuthID,
+	secondAuthID := findNewSSHCheckAuthID(t, client, firstAuthID)
+	// NotEqual would print the auth ID, which answers the check.
+	require.True(t, firstAuthID != secondAuthID, //nolint:testifylint // see above
 		"a lost session under an active check must re-delegate with a new auth_id")
 
 	// Approve the re-delegated session; the SSH connection must now
 	// complete instead of hanging until it times out.
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "approve",
-			"--auth-id", secondAuthID,
+			"headscale", "auth", "approve", secondAuthID,
 		},
 	)
 	require.NoError(t, err)
@@ -1473,13 +1450,12 @@ func TestSSHCheckModeNegativeCLI(t *testing.T) {
 	client, peer := user1Clients[0], user1Clients[1]
 
 	sshResult := doSSHCheck(t, client, peer)
-	authID := findSSHCheckAuthID(t, headscale)
+	authID := findSSHCheckAuthID(t, client)
 
 	// Reject via CLI
 	_, err = headscale.Execute(
 		[]string{
-			"headscale", "auth", "reject",
-			"--auth-id", authID,
+			"headscale", "auth", "reject", authID, "--force",
 		},
 	)
 	require.NoError(t, err)
@@ -1490,6 +1466,53 @@ func TestSSHCheckModeNegativeCLI(t *testing.T) {
 		assert.Empty(t, result.stdout, "no command output expected on rejection")
 	case <-time.After(30 * time.Second):
 		t.Fatal("SSH did not complete after auth rejection")
+	}
+}
+
+// TestSSHCheckPageCommand approves an SSH check with the command its page
+// prints, as an admin who opens the link of the banner and copies it does.
+func TestSSHCheckPageCommand(t *testing.T) {
+	IntegrationSkip(t)
+
+	scenario := sshScenario(t, sshCheckPolicy(), "ssh-checkpage", 2)
+	defer scenario.ShutdownAssertNoPanics(t)
+
+	user1Clients, err := scenario.ListTailscaleClients("user1")
+	requireNoErrListClients(t, err)
+
+	headscale, err := scenario.Headscale()
+	require.NoError(t, err)
+
+	err = scenario.WaitForTailscaleSync()
+	requireNoErrSync(t, err)
+
+	_, err = scenario.ListTailscaleClientsFQDNs()
+	requireNoErrListFQDN(t, err)
+
+	require.Len(t, user1Clients, 2)
+	client, peer := user1Clients[0], user1Clients[1]
+
+	sshResult := doSSHCheck(t, client, peer)
+	authID := findSSHCheckAuthID(t, client)
+
+	pageURL, err := url.Parse(headscale.GetEndpoint() + "/auth/" + authID)
+	require.NoError(t, err)
+
+	body, err := doLoginURL(client.Hostname(), pageURL)
+	require.NoError(t, err)
+
+	runPageCommand(t, headscale, body, "user1")
+
+	select {
+	case result := <-sshResult:
+		require.NoError(t, result.err)
+		require.Contains(
+			t,
+			peer.ContainerID(),
+			strings.ReplaceAll(result.stdout, "\n", ""),
+		)
+	case <-time.After(30 * time.Second):
+		t.Fatal("SSH did not complete after the page's command approved it")
 	}
 }
 

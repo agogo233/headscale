@@ -20,6 +20,8 @@ const (
 	NodeOnline         = "node.online"
 	NodeExpired        = "node.expired"
 	NodeHostname       = "node.hostname"
+	NodeApproved       = "node.approved"
+	NodeProfiles       = "node.profiles"
 	ExistingNodeName   = "existing.node.name"
 	ExistingNodeID     = "existing.node.id"
 	CurrentHostname    = "current_hostname"
@@ -53,13 +55,16 @@ const (
 
 // User fields.
 const (
-	UserID       = "user.id"
-	UserName     = "user.name"
-	UserDisplay  = "user.display"
-	UserProvider = "user.provider"
-	UserCount    = "user.count"
-	OldUser      = "old.user"
-	NewUser      = "new.user"
+	UserID           = "user.id"
+	UserName         = "user.name"
+	UserDisplay      = "user.display"
+	UserProvider     = "user.provider"
+	UserCount        = "user.count"
+	UserNodeCount    = "user.node_count"
+	UserAuthKeyCount = "user.auth_key_count"
+	UserAPIKeyCount  = "user.api_key_count" //nolint:gosec // a log field name
+	OldUser          = "old.user"
+	NewUser          = "new.user"
 )
 
 // PreAuthKey fields.
@@ -107,6 +112,7 @@ const (
 	StatusCode     = "status_code"
 	RegistrationID = "registration_id"
 	LocalUser      = "local_user"
+	RequestID      = "request_id"
 )
 
 // Network fields.

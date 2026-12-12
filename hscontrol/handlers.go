@@ -182,7 +182,7 @@ func (h *Headscale) handleVerifyRequest(
 	nv, ok := h.state.GetNodeByNodeKey(derpAdmitClientRequest.NodePublic)
 
 	resp := &tailcfg.DERPAdmitClientResponse{
-		Allow: ok && nv.Valid(),
+		Allow: ok && nv.Valid() && nv.Approved(),
 	}
 
 	return json.NewEncoder(writer).Encode(resp)
@@ -190,7 +190,8 @@ func (h *Headscale) handleVerifyRequest(
 
 // VerifyHandler answers a DERP server's client-verification POST
 // ([tailcfg.DERPAdmitClientRequest]). A client is admitted while its NodeKey
-// belongs to a registered node; expiry, tags and ephemerality do not gate it.
+// belongs to a registered node that is approved; expiry, tags and
+// ephemerality do not gate it.
 func (h *Headscale) VerifyHandler(
 	writer http.ResponseWriter,
 	req *http.Request,
@@ -222,6 +223,11 @@ func (h *Headscale) KeyHandler(
 	writer http.ResponseWriter,
 	req *http.Request,
 ) {
+	// A Tailscale client in a browser reads /key with a plain request from
+	// another origin. The key is public and no credential is involved, so
+	// any origin may read it, whatever api.cors.allowed_origins says.
+	writer.Header().Set("Access-Control-Allow-Origin", "*")
+
 	// New Tailscale clients send a 'v' parameter to indicate the CurrentCapabilityVersion
 	capVer, err := parseCapabilityVersion(req)
 	if err != nil {
@@ -250,6 +256,28 @@ func (h *Headscale) KeyHandler(
 	err = json.NewEncoder(writer).Encode(resp)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to encode public key response")
+	}
+}
+
+// ReadyHandler answers 200 while the server takes clients and 503 while it
+// starts or drains, for a readiness probe or load balancer. Liveness is
+// /health: a server that is draining is not dead.
+func (h *Headscale) ReadyHandler(writer http.ResponseWriter, _ *http.Request) {
+	writer.Header().Set("Content-Type", "application/health+json; charset=utf-8")
+
+	res := struct {
+		Status string `json:"status"`
+	}{Status: "pass"}
+
+	if !h.ready.Load() {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+
+		res.Status = "fail"
+	}
+
+	err := json.NewEncoder(writer).Encode(res)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to encode ready response")
 	}
 }
 
@@ -337,7 +365,7 @@ func NewAuthProviderWeb(serverURL string) *AuthProviderWeb {
 // authPathURL builds an auth-flow URL of the form
 // "<serverURL>/<kind>/<id>".
 func authPathURL(serverURL, kind string, authID types.AuthID) string {
-	return fmt.Sprintf("%s/%s/%s", serverURL, kind, authID.String())
+	return fmt.Sprintf("%s/%s/%s", serverURL, kind, authID.Raw())
 }
 
 func (a *AuthProviderWeb) RegisterURL(authID types.AuthID) string {
@@ -361,10 +389,10 @@ func (a *AuthProviderWeb) AuthHandler(
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 
-	_, err = writer.Write([]byte(templates.AuthWeb(
+	_, err = writer.Write([]byte(templates.AuthWeb( //nolint:gosec // the ID is validated hex, and the template escapes
 		"Authentication check",
 		"Run the command below in the headscale server to approve this authentication request:",
-		"headscale auth approve --auth-id "+authID.String(),
+		"headscale auth approve "+authID.Raw(),
 	).Render()))
 	if err != nil {
 		log.Error().Err(err).Msg("failed to write auth response")
@@ -403,10 +431,10 @@ func (a *AuthProviderWeb) RegisterHandler(
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 
-	_, err = writer.Write([]byte(templates.AuthWeb(
+	_, err = writer.Write([]byte(templates.AuthWeb( //nolint:gosec // the ID is validated hex, and the template escapes
 		"Node registration",
 		"Run the command below in the headscale server to add this node to your network:",
-		fmt.Sprintf("headscale auth register --auth-id %s --user USERNAME", authId.String()),
+		"headscale auth register "+authId.Raw()+" USERNAME",
 	).Render()))
 	if err != nil {
 		log.Error().Err(err).Msg("failed to write register response")

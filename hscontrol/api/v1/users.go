@@ -1,3 +1,5 @@
+// TODO(0.33): remove with /api/v1.
+
 package apiv1
 
 import (
@@ -149,12 +151,12 @@ func registerUsers(api huma.API, b Backend) {
 			return nil, mapError("deleting user", err)
 		}
 
-		policyChanged, err := b.State.DeleteUser(types.UserID(user.ID))
+		changes, err := b.State.DeleteUser(types.UserID(user.ID))
+		b.Change(changes...)
+
 		if err != nil {
 			return nil, mapError("deleting user", err)
 		}
-
-		b.Change(policyChanged)
 
 		return &deleteUserOutput{}, nil
 	})
@@ -169,7 +171,7 @@ func registerUsers(api huma.API, b Backend) {
 	}, func(ctx context.Context, in *listUsersInput) (*listUsersOutput, error) {
 		// Gateway parity: a non-numeric id is a 400 even when other filters win.
 		if in.ID != "" {
-			_, err := strconv.ParseUint(in.ID, 10, 64)
+			_, err := strconv.ParseUint(in.ID, 10, strconv.IntSize)
 			if err != nil {
 				return nil, huma.Error400BadRequest("invalid id", err)
 			}
@@ -205,7 +207,7 @@ func listUsersFiltered(b Backend, in *listUsersInput) ([]types.User, error) {
 	case in.Email != "":
 		return b.State.ListUsersWithFilter(&types.User{Email: in.Email})
 	case in.ID != "":
-		id, err := strconv.ParseUint(in.ID, 10, 64)
+		id, err := strconv.ParseUint(in.ID, 10, strconv.IntSize)
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +228,8 @@ func parseUserID(s string) (types.UserID, error) {
 		return 0, err
 	}
 
-	id, err := strconv.ParseUint(s, 10, 64)
+	// User IDs are uint: a wider one would wrap onto another user.
+	id, err := strconv.ParseUint(s, 10, strconv.IntSize)
 	if err != nil {
 		return 0, huma.Error400BadRequest("invalid user id", err)
 	}

@@ -75,13 +75,13 @@ in
       "2001:db8::10/128"
     ];
   };
-  disable_check_updates = lib.mkOption {
+  check_updates = lib.mkOption {
     type = lib.types.bool;
-    default = false;
+    default = true;
     description = ''
-      Skips the check for a newer headscale release that commands make at start.
+      Checks for a newer headscale release when `serve` and `version` start.
     '';
-    example = true;
+    example = false;
   };
   noise = {
     private_key_path = lib.mkOption {
@@ -208,6 +208,14 @@ in
     };
   };
   node = {
+    device_approval = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Makes each new device wait for an administrator's approval before it joins the tailnet. Devices registered by hand or with a pre-approved auth key are approved at once.
+      '';
+      example = true;
+    };
     expiry = lib.mkOption {
       type = t.duration;
       default = "0s";
@@ -247,12 +255,12 @@ in
       };
     };
   };
-  preauth_keys = {
+  credentials = {
     revoked_retention = lib.mkOption {
       type = t.duration;
       default = "168h";
       description = ''
-        How long a revoked pre-auth key or OAuth client is kept retrievable before the background collector hard-deletes it. Keys still backing a node are kept until the node is deleted. A zero or negative duration disables the collector.
+        How long a revoked auth key, API key or OAuth client is kept readable, with its state revoked, before an hourly job removes it. An auth key that a node still refers to is kept until the node is deleted. A zero or negative duration keeps revoked records for ever.
       '';
       example = "720h";
     };
@@ -321,7 +329,7 @@ in
         type = lib.types.str;
         default = "";
         description = ''
-          The server's public IPv4 address, published in the DERP map so clients reach it without DNS. Empty publishes none.
+          The server's public IPv4 address. Clients connect to it instead of resolving the `server_url` hostname. Empty leaves them to DNS.
         '';
         example = "198.51.100.1";
       };
@@ -329,11 +337,11 @@ in
         type = lib.types.str;
         default = "";
         description = ''
-          The server's public IPv6 address, published in the DERP map so clients reach it without DNS. Empty publishes none.
+          The server's public IPv6 address, used like `derp.server.ipv4`.
         '';
         example = "2001:db8::1";
       };
-      automatically_add_embedded_derp_region = lib.mkOption {
+      add_region_to_map = lib.mkOption {
         type = lib.types.bool;
         default = true;
         description = ''
@@ -366,19 +374,11 @@ in
         "/etc/headscale/derp.yaml"
       ];
     };
-    auto_update_enabled = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = ''
-        Reloads `derp.urls` and `derp.paths` every `derp.update_frequency`.
-      '';
-      example = false;
-    };
-    update_frequency = lib.mkOption {
+    refresh_interval = lib.mkOption {
       type = t.duration;
       default = "3h";
       description = ''
-        How often `derp.auto_update_enabled` reloads the DERP map. Zero disables reloading.
+        How often `derp.urls` and `derp.paths` are reloaded. Zero disables reloading.
       '';
       example = "24h";
     };
@@ -502,7 +502,7 @@ in
         type = t.secretFile;
         default = "";
         description = ''
-          The password, or `file:<path>` to read it from a file, read only when `database.type` is `postgres`. `/debug/config` shows a literal password as `<redacted>` and a `file:` reference as written.
+          The password, or `file:<path>` to read it from a file, read only when `database.type` is `postgres`. `headscale generate config --running` and `/debug/config` show a literal password as `<redacted>` and a `file:` reference as written.
 
           On NixOS, the value must be `""` or `file:<path>`: load the secret as a systemd credential with `systemd.services.headscale.serviceConfig.LoadCredential = [ "database_postgres_pass:/run/secrets/database_postgres_pass" ];` and set this option to `"file:\''${CREDENTIALS_DIRECTORY}/database_postgres_pass"`.
         '';
@@ -715,7 +715,7 @@ in
         type = lib.types.attrsOf lib.types.anything;
         default = { };
         description = ''
-          The DNS provider that writes challenge records: `name` selects it, the other keys are its settings. Keys are lowercased on load, at every depth; two that differ only in case are an error. Any setting may be `file:<path>` to read it from a file; a non-string one, such as acme-dns `config`, is the JSON in it. `/debug/config` shows `name` and `file:` references; every other setting is `<redacted>`, as any may be a credential. See [DNS-01 challenge provider](https://headscale.net/stable/ref/dns/#dns-01-challenge-provider) to set a provider up, acme-dns included, and to set it from environment variables.
+          The DNS provider that writes challenge records: `name` selects it, the other keys are its settings. Keys are lowercased on load, at every depth; two that differ only in case are an error. Any setting may be `file:<path>` to read it from a file; a non-string one, such as acme-dns `config`, is the JSON in it. `headscale generate config --running` and `/debug/config` show `name` and `file:` references; every other setting is `<redacted>`, as any may be a credential. See [DNS-01 challenge provider](https://headscale.net/stable/ref/dns/#dns-01-challenge-provider) to set a provider up, acme-dns included, and to set it from environment variables.
 
           On NixOS, keep a secret setting out of the Nix store: load it as a systemd credential with `systemd.services.headscale.serviceConfig.LoadCredential = [ "dns_challenge_provider_<setting>:/run/secrets/dns_challenge_provider_<setting>" ];` and set the setting to `"file:\''${CREDENTIALS_DIRECTORY}/dns_challenge_provider_<setting>"`. `name` is not a secret.
         '';
@@ -769,13 +769,13 @@ in
 
           One of:
 
-          - `HTTP-01`: Has the CA fetch a token over HTTP on port 80, answered on `tls.acme.http_listen`. TLS-ALPN-01 on `listen_addr` stays enabled too.
+          - `HTTP-01`: Has the CA fetch a token over HTTP on port 80, answered on `tls.acme.http_listen_addr`. TLS-ALPN-01 on `listen_addr` stays enabled too.
           - `TLS-ALPN-01`: Has the CA check a special certificate on port 443, answered on `listen_addr`, which must be reachable there.
           - `DNS-01`: Has the CA look up a TXT record, which headscale writes through `dns.challenge.provider`. It needs no open port.
         '';
         example = "TLS-ALPN-01";
       };
-      http_listen = lib.mkOption {
+      http_listen_addr = lib.mkOption {
         type = t.listenAddr;
         default = ":http";
         description = ''
@@ -812,11 +812,11 @@ in
     };
   };
   oidc = {
-    only_start_if_oidc_is_available = lib.mkOption {
+    require_provider_at_startup = lib.mkOption {
       type = lib.types.bool;
       default = true;
       description = ''
-        Stops startup when the provider cannot be reached. False starts without OIDC, with CLI-based registration.
+        Stops startup when the provider cannot be reached. False starts without OIDC, with CLI-based registration, until the next restart.
       '';
       example = false;
     };
@@ -840,7 +840,7 @@ in
       type = t.secretFile;
       default = "";
       description = ''
-        The client secret from the provider, or `file:<path>` to read it from a file; required when `oidc.issuer` is set. `/debug/config` shows a literal secret as `<redacted>` and a `file:` reference as written.
+        The client secret from the provider, or `file:<path>` to read it from a file; required when `oidc.issuer` is set. `headscale generate config --running` and `/debug/config` show a literal secret as `<redacted>` and a `file:` reference as written.
 
         On NixOS, the value must be `""` or `file:<path>`: load the secret as a systemd credential with `systemd.services.headscale.serviceConfig.LoadCredential = [ "oidc_client_secret:/run/secrets/oidc_client_secret" ];` and set this option to `"file:\''${CREDENTIALS_DIRECTORY}/oidc_client_secret"`.
       '';
@@ -884,7 +884,7 @@ in
         "example.com"
       ];
     };
-    allowed_users = lib.mkOption {
+    allowed_emails = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
@@ -904,11 +904,11 @@ in
         "headscale-users"
       ];
     };
-    email_verified_required = lib.mkOption {
+    require_verified_email = lib.mkOption {
       type = lib.types.bool;
       default = true;
       description = ''
-        Trusts an email only when the provider marks it verified: an unverified one fails `oidc.allowed_domains` and `oidc.allowed_users` and is not copied to the user. Turn it off for a provider that does not send `email_verified`.
+        Trusts an email only when the provider marks it verified: an unverified one fails `oidc.allowed_domains` and `oidc.allowed_emails` and is not copied to the user. Turn it off for a provider that does not send `email_verified`.
       '';
       example = false;
     };
@@ -977,6 +977,14 @@ in
       '';
       example = true;
     };
+    check_client_versions = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Reads the newest stable Tailscale client from https://pkgs.tailscale.com/stable/?mode=json at start and every six hours, for the `updateAvailable` of a node in the API. Set it to false for a server that must not call out, or that cannot reach the internet; `updateAvailable` is then always false. `check_updates` is about Headscale's own version and does not change it.
+      '';
+      example = false;
+    };
   };
   tailsql = {
     enabled = lib.mkOption {
@@ -994,6 +1002,20 @@ in
         Holds the node's identity. Losing it registers a new node, `tailsql-1`, and leaves the old one for an admin to delete.
       '';
       example = "/srv/headscale/tailsql";
+    };
+  };
+  api = {
+    cors = {
+      allowed_origins = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = ''
+          The origins, `scheme://host[:port]`, whose pages may call `/api/headscale/v0` and `/api/v2` from a browser. Empty sends no CORS headers. `*` is not accepted: this is an admin API. `/api/v1` never sends CORS headers.
+        '';
+        example = [
+          "https://admin.example.com"
+        ];
+      };
     };
   };
   tuning = {

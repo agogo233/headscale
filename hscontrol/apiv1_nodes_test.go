@@ -1,3 +1,5 @@
+// TODO(0.33): remove with /api/v1.
+
 package hscontrol
 
 import (
@@ -7,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juanfont/headscale/hscontrol/mapper"
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/juanfont/headscale/hscontrol/types/testcapture"
 	"github.com/stretchr/testify/assert"
@@ -609,7 +610,7 @@ func TestAPIV1NodeRegister(t *testing.T) {
 		}
 
 		assertParityIsolated(t, seed, http.MethodPost,
-			"/api/v1/node/register?user=alice&key="+authID.String(), nil)
+			"/api/v1/node/register?user=alice&key="+authID.Raw(), nil)
 	})
 
 	t.Run("invalid key parity", func(t *testing.T) {
@@ -623,7 +624,7 @@ func TestAPIV1NodeRegister(t *testing.T) {
 	t.Run("unknown user parity", func(t *testing.T) {
 		h := newAPIV1Harness(t)
 		res := h.assertParity(t, http.MethodPost,
-			"/api/v1/node/register?user=nope&key="+types.MustAuthID().String(), nil)
+			"/api/v1/node/register?user=nope&key="+types.MustAuthID().Raw(), nil)
 		assertStatus(t, res, http.StatusNotFound)
 	})
 }
@@ -652,7 +653,7 @@ func TestAPIV1NodeBackfillIPs(t *testing.T) {
 func TestAPIV1NodeDebugCreate(t *testing.T) {
 	t.Run("unknown user parity", func(t *testing.T) {
 		h := newAPIV1Harness(t)
-		body := []byte(`{"user":"nope","key":"` + types.MustAuthID().String() +
+		body := []byte(`{"user":"nope","key":"` + types.MustAuthID().Raw() +
 			`","name":"dbg","routes":[]}`)
 		res := h.assertParity(t, http.MethodPost, "/api/v1/debug/node", body)
 		assertStatus(t, res, http.StatusNotFound)
@@ -673,7 +674,7 @@ func TestAPIV1NodeDebugCreate(t *testing.T) {
 		h := newAPIV1Harness(t)
 		h.app.state.CreateUserForTest("alice")
 
-		body := []byte(`{"user":"alice","key":"` + types.MustAuthID().String() +
+		body := []byte(`{"user":"alice","key":"` + types.MustAuthID().Raw() +
 			`","name":"dbgnode","routes":["10.0.0.0/24"]}`)
 
 		res := h.callHuma(http.MethodPost, "/api/v1/debug/node", body)
@@ -700,46 +701,13 @@ func TestAPIV1NodeDebugCreate(t *testing.T) {
 func createTestAppWithPrefixV4(t *testing.T, prefix string) *Headscale {
 	t.Helper()
 
-	tmpDir := t.TempDir()
-
 	p := netip.MustParsePrefix(prefix)
 
-	cfg := types.Config{
-		ServerURL: "http://localhost:8080",
-		Noise: types.NoiseConfig{
-			PrivateKeyPath: tmpDir + "/noise_private.key",
-		},
-		Database: types.DatabaseConfig{
-			Type: "sqlite3",
-			Sqlite: types.SqliteConfig{
-				Path: tmpDir + "/headscale_test.db",
-			},
-		},
-		OIDC:   types.OIDCConfig{},
-		Policy: types.PolicyConfig{Mode: types.PolicyModeDB},
-		Tuning: types.Tuning{
-			BatchChangeDelay: 100 * time.Millisecond,
-			BatcherWorkers:   1,
-		},
-	}
-	cfg.Prefixes = types.PrefixesConfig{
-		V4:         &p,
-		Allocation: types.IPAllocationStrategySequential,
-	}
-
-	app, err := NewHeadscale(&cfg)
-	require.NoError(t, err)
-
-	app.mapBatcher = mapper.NewBatcherAndMapper(&cfg, app.state)
-	app.mapBatcher.Start()
-
-	t.Cleanup(func() {
-		if app.mapBatcher != nil {
-			app.mapBatcher.Close()
-		}
+	return createTestApp(t, func(cfg *types.Config) {
+		cfg.Prefixes.V4 = &p
+		cfg.Prefixes.V6 = nil
+		cfg.Prefixes.Allocation = types.IPAllocationStrategySequential
 	})
-
-	return app
 }
 
 // nodeIPAddresses fetches the ipAddresses of a node through the v1 API.
@@ -912,10 +880,13 @@ func TestAPIV1NodeSetIP(t *testing.T) {
 	})
 
 	t.Run("no prefix configured is rejected", func(t *testing.T) {
-		h := newAPIV1Harness(t)
-		seedNodes(newNodeSeed("alice", "node-a"))(t, h.app)
+		app := createTestApp(t, func(cfg *types.Config) {
+			cfg.Prefixes.V4 = nil
+		})
+		h := newHumaTestHandler(app)
+		seedNodes(newNodeSeed("alice", "node-a"))(t, app)
 
-		assert.Equal(t, http.StatusBadRequest, setNodeIPStatus(t, h.huma, "1", "100.64.1.5"))
+		assert.Equal(t, http.StatusBadRequest, setNodeIPStatus(t, h, "1", "100.64.1.5"))
 	})
 
 	t.Run("non-IPv4 addresses are rejected", func(t *testing.T) {
@@ -946,7 +917,7 @@ func TestAPIV1NodeDebugCreateAdmissionFailure(t *testing.T) {
 	require.NoError(t, app.state.SetAuthCacheEntry(types.MustAuthID(), types.NewAuthRequest()))
 
 	id := types.MustAuthID()
-	body := []byte(`{"user":"alice","key":"` + id.String() + `","name":"node","routes":[]}`)
+	body := []byte(`{"user":"alice","key":"` + id.Raw() + `","name":"node","routes":[]}`)
 	res := callHandler(newHumaTestHandler(app), http.MethodPost, "/api/v1/debug/node", body)
 	require.Equal(t, http.StatusServiceUnavailable, res.status)
 

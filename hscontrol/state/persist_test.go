@@ -1,9 +1,11 @@
 package state
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -48,7 +50,7 @@ func persistTestSetup(t *testing.T) (string, *State, types.NodeID) {
 	cfg := persistTestConfig(dbPath)
 
 	// Each close is registered as its part is made; both are safe to repeat.
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
 
@@ -57,7 +59,7 @@ func persistTestSetup(t *testing.T) (string, *State, types.NodeID) {
 
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -71,7 +73,7 @@ func persistTestSetup(t *testing.T) (string, *State, types.NodeID) {
 func persistTestReopen(t *testing.T, dbPath string) *State {
 	t.Helper()
 
-	s, err := NewState(persistTestConfig(dbPath))
+	s, err := NewState(t.Context(), persistTestConfig(dbPath))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -109,7 +111,7 @@ func TestLoadedDuplicateNamesAreResolvedInMemory(t *testing.T) {
 	cfg.DNSConfig.ExtraRecords = []tailcfg.DNSRecord{
 		{Name: "grafana." + cfg.DNSConfig.BaseDomain, Type: "A", Value: "100.64.0.100"},
 	}
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("loaded-name-user")
@@ -128,7 +130,7 @@ func TestLoadedDuplicateNamesAreResolvedInMemory(t *testing.T) {
 	require.NoError(t, database.Close())
 
 	for range 2 {
-		s, err := NewState(cfg)
+		s, err := NewState(t.Context(), cfg)
 		require.NoError(t, err)
 
 		for i, id := range ids {
@@ -146,9 +148,50 @@ func TestLoadedDuplicateNamesAreResolvedInMemory(t *testing.T) {
 	}
 }
 
+// TestUserReadsTakeTheirContext: a read of users whose request ended does not
+// wait for the database connection: with SQLite's one connection held, it
+// returns at once.
+func TestUserReadsTakeTheirContext(t *testing.T) {
+	s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	user := s.CreateUserForTest("alice")
+
+	held := s.db.DB.Begin()
+	require.NoError(t, held.Error)
+
+	defer held.Rollback()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for name, read := range map[string]func() error{
+		"page": func() error {
+			_, err := s.ListUsersPage(ctx, &types.User{}, 0, 10)
+			return err
+		},
+		"by ID": func() error {
+			_, err := s.GetUserByIDContext(ctx, types.UserID(user.ID))
+			return err
+		},
+	} {
+		done := make(chan error, 1)
+
+		go func() { done <- read() }()
+
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, context.Canceled, name)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waited for the connection", name)
+		}
+	}
+}
+
 func TestRegistrationPersistsResolvedGivenName(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
-	s, err := NewState(persistTestConfig(dbPath))
+	s, err := NewState(t.Context(), persistTestConfig(dbPath))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -391,13 +434,13 @@ func TestRegistrationRejectsNodeKeyClaimedByAnotherMachine(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("nk-user")
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -433,13 +476,13 @@ func TestRegistrationKeepsRequestTagsIntact(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("tagger")
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -472,14 +515,14 @@ func TestReauthRejectsNodeKeyClaimedByAnotherMachine(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	attacker := database.CreateUserForTest("attacker")
 	victim := database.CreateUserForTest("victim")
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -535,13 +578,13 @@ func TestReauthPreservesEndpointsWhenClientOmitsThem(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("user")
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -676,7 +719,7 @@ func TestPreAuthKeyReauthRejectsNodeKeyClaimedByAnotherMachine(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -744,7 +787,7 @@ func TestDeleteNodeTwiceReleasesAddressOnce(t *testing.T) {
 	cfg.Prefixes.V6 = nil
 	cfg.Prefixes.Allocation = types.IPAllocationStrategyRandom
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -825,7 +868,7 @@ func TestPersistDuringDeleteDoesNotResurrectNode(t *testing.T) {
 
 	select {
 	case err := <-persistDone:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, ErrNodeNotInNodeStore, "the row is gone")
 	case <-time.After(time.Second):
 		t.Error("persist blocked behind the NodeStore delete")
 	}
@@ -834,6 +877,22 @@ func TestPersistDuringDeleteDoesNotResurrectNode(t *testing.T) {
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	releaseOnce.Do(func() { close(release) })
 	require.NoError(t, <-deleteDone)
+}
+
+// TestPersistOfAGoneRowFails: a write whose row was deleted after it read
+// the NodeStore, as by the delete of the node's user before the NodeStore
+// learns, says the node is gone; it once said it had written.
+func TestPersistOfAGoneRowFails(t *testing.T) {
+	_, s, nodeID := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	require.NoError(t, s.db.DB.Unscoped().Delete(&types.Node{}, nodeID).Error)
+
+	_, _, err := s.SetNodeExpiry(nodeID, new(time.Now().Add(time.Hour)))
+	require.ErrorIs(t, err, ErrNodeNotInNodeStore)
+
+	_, err = s.db.GetNodeByID(nodeID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "and wrote nothing")
 }
 
 func TestDeleteNodeKeepsStoreOnDBFailure(t *testing.T) {
@@ -866,7 +925,7 @@ func TestDeleteNodeKeepsStoreOnDBFailure(t *testing.T) {
 func TestDeleteNodeReturnsRemovalOnPolicyFailure(t *testing.T) {
 	cfg := persistTestConfig(t.TempDir() + "/headscale.db")
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("persist-user")
@@ -875,7 +934,7 @@ func TestDeleteNodeReturnsRemovalOnPolicyFailure(t *testing.T) {
 
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -926,7 +985,7 @@ func TestConcurrentDeleteNodesShareNodeStoreBatch(t *testing.T) {
 	cfg.Tuning.NodeStoreBatchSize = 2
 	cfg.Tuning.NodeStoreBatchTimeout = time.Hour
 
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("delete-batch-user")
@@ -934,7 +993,7 @@ func TestConcurrentDeleteNodesShareNodeStoreBatch(t *testing.T) {
 
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -973,7 +1032,7 @@ func TestPreAuthKeyReauthRevertsNodeStoreOnDBFailure(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1031,7 +1090,7 @@ func TestConcurrentPreAuthKeyRegistrationSameMachineKey(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1084,7 +1143,7 @@ func TestConcurrentPreAuthKeyRegistrationSameMachineKey(t *testing.T) {
 // checked, so a client without a credential reaches it with as many machine
 // keys as it likes.
 func TestRejectedRegistrationLeavesNoRegisterLock(t *testing.T) {
-	s, err := NewState(persistTestConfig(t.TempDir() + "/headscale.db"))
+	s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1102,7 +1161,7 @@ func TestRejectedRegistrationLeavesNoRegisterLock(t *testing.T) {
 // TestLockRegistrationSerialisesSameMachineKey pins that dropping unused
 // locks never lets two registrations of one machine key run at once.
 func TestLockRegistrationSerialisesSameMachineKey(t *testing.T) {
-	s, err := NewState(persistTestConfig(t.TempDir() + "/headscale.db"))
+	s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1160,7 +1219,7 @@ func TestUpdatePolicyManagerUsersUnchangedKeepsSnapshot(t *testing.T) {
 func TestSingleUsePreAuthKeyUsedInNodeStore(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 
-	s, err := NewState(persistTestConfig(dbPath))
+	s, err := NewState(t.Context(), persistTestConfig(dbPath))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1529,10 +1588,22 @@ func TestUpdatePolicyStoreFailure(t *testing.T) {
 	assert.Equal(t, before, after, "an unstored policy must not be installed")
 }
 
-// TestPostgresUpdatePolicyConcurrentWrites runs a second write while the
-// first one's insert is not yet committed. Pruning cannot see that row, so
-// unless writers are serialised up to the install, it outlives the newer one.
-func TestPostgresUpdatePolicyConcurrentWrites(t *testing.T) {
+// newPostgresStateForTest is a State on a fresh PostgreSQL database; the
+// test is skipped where PostgreSQL cannot start.
+func newPostgresStateForTest(t *testing.T) *State {
+	t.Helper()
+
+	s, err := NewState(t.Context(), postgresTestConfig(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	return s
+}
+
+// postgresTestConfig is [persistTestConfig] on a fresh PostgreSQL database.
+func postgresTestConfig(t *testing.T) *types.Config {
+	t.Helper()
+
 	srv, err := postgrestest.Start(t.Context())
 	if err != nil {
 		t.Skipf("start postgres: %s", err)
@@ -1563,16 +1634,21 @@ func TestPostgresUpdatePolicyConcurrentWrites(t *testing.T) {
 		},
 	}
 
-	s, err := NewState(cfg)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
+	return cfg
+}
+
+// TestPostgresUpdatePolicyConcurrentWrites runs a second write while the
+// first one's insert is not yet committed. Pruning cannot see that row, so
+// unless writers are serialised up to the install, it outlives the newer one.
+func TestPostgresUpdatePolicyConcurrentWrites(t *testing.T) {
+	s := newPostgresStateForTest(t)
 
 	const (
 		first  = `{"acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}]}`
 		second = `{"acls": [{"action": "accept", "src": ["*"], "dst": ["*:22"]}]}`
 	)
 
-	_, _, err = s.UpdatePolicy([]byte(second))
+	_, _, err := s.UpdatePolicy([]byte(second))
 	require.NoError(t, err)
 
 	want, _ := s.Filter()
@@ -1681,7 +1757,7 @@ func TestNewStateEmptyPolicyFile(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(cfg.Policy.Path, nil, 0o600))
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	require.NoError(t, s.Close())
 }
@@ -1711,13 +1787,13 @@ func TestNewStateRefusesStoredRefusedPolicy(t *testing.T) {
 			cfg := persistTestConfig(t.TempDir() + "/headscale.db")
 
 			// As an upgrade leaves it: stored without validation.
-			d, err := db.NewHeadscaleDatabase(cfg)
+			d, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 			require.NoError(t, err)
 			_, err = d.SetPolicy(pol)
 			require.NoError(t, err)
 			require.NoError(t, d.Close())
 
-			_, err = NewState(cfg)
+			_, err = NewState(t.Context(), cfg)
 			require.Error(t, err, "a refused document must stop startup")
 		})
 
@@ -1730,7 +1806,7 @@ func TestNewStateRefusesStoredRefusedPolicy(t *testing.T) {
 
 			require.NoError(t, os.WriteFile(cfg.Policy.Path, []byte(pol), 0o600))
 
-			_, err := NewState(cfg)
+			_, err := NewState(t.Context(), cfg)
 			require.Error(t, err, "a refused document must stop startup")
 		})
 	}
@@ -1851,7 +1927,7 @@ func TestBackfillNodeIPsSurvivesConcurrentPersist(t *testing.T) {
 	cfg := persistTestConfig(dbPath)
 	cfg.Prefixes.V6 = nil
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -1930,7 +2006,7 @@ func TestNodeNameReplayCompat(t *testing.T) {
 	c, err := testcapture.Read(filepath.Join("..", "servertest", "testdata", "steps", "names.hujson"))
 	require.NoError(t, err)
 
-	s, err := NewState(persistTestConfig(t.TempDir() + "/headscale.db"))
+	s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -2164,7 +2240,7 @@ func reopenLabels(t *testing.T, s *State) map[types.NodeID]string {
 	path := filepath.Join(t.TempDir(), "copy.db")
 	require.NoError(t, s.db.DB.Exec("VACUUM INTO ?", path).Error)
 
-	reopened, err := NewState(persistTestConfig(path))
+	reopened, err := NewState(t.Context(), persistTestConfig(path))
 	require.NoError(t, err)
 
 	defer reopened.Close()
@@ -2303,6 +2379,266 @@ func TestAcceptedExpirySurvivesRestart(t *testing.T) {
 	}
 }
 
+// TestRegistrationRecordsCreator: a node remembers the user who registered
+// it — the user of a login, the user of a user's key, the maker of a tagged
+// key — and nobody for a key a token made. It stays when the node is
+// tagged later.
+func TestRegistrationRecordsCreator(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, err := s.SetPolicy([]byte(`{"tagOwners": {"tag:ci": ["creator-user@"]}}`))
+	require.NoError(t, err)
+
+	user := s.CreateUserForTest("creator-user")
+
+	viaKey := func(t *testing.T, pak *types.PreAuthKeyNew) types.NodeView {
+		t.Helper()
+
+		nv, _, err := s.HandleNodeFromPreAuthKey(tailcfg.RegisterRequest{
+			Auth:     &tailcfg.RegisterResponseAuth{AuthKey: pak.Key},
+			NodeKey:  key.NewNode().Public(),
+			Hostinfo: &tailcfg.Hostinfo{Hostname: "creator-node"},
+		}, key.NewMachine().Public())
+		require.NoError(t, err)
+
+		return nv
+	}
+
+	creator := func(nv types.NodeView) *uint {
+		got, _ := s.GetNodeByID(nv.ID())
+
+		return got.AsStruct().CreatedByUserID
+	}
+
+	userKey, err := s.CreatePreAuthKey(user.TypedID(), false, false, nil, nil)
+	require.NoError(t, err)
+
+	byUserKey := viaKey(t, userKey)
+	assert.Equal(t, new(user.ID), creator(byUserKey), "a user's key")
+
+	_, _, err = s.SetNodeTags(byUserKey.ID(), []string{"tag:ci"})
+	require.NoError(t, err)
+	assert.Equal(t, new(user.ID), creator(byUserKey), "it stays when the node is tagged")
+
+	taggedKey, err := s.CreatePreAuthKey(user.TypedID(), false, false, nil, []string{"tag:ci"})
+	require.NoError(t, err)
+	assert.Equal(t, new(user.ID), creator(viaKey(t, taggedKey)), "the maker of a tagged key")
+
+	_, tokenKey, err := s.CreateAuthKeyIf(db.NewPreAuthKey{Tags: []string{"tag:ci"}, ByToken: true}, func(TagPolicy) error { return nil })
+	require.NoError(t, err)
+	assert.Nil(t, creator(viaKey(t, tokenKey)), "a key a token made")
+
+	_, apiKey, err := s.CreateAuthKeyIf(db.NewPreAuthKey{Tags: []string{"tag:ci"}, CreatedBy: user.TypedID()}, func(TagPolicy) error { return nil })
+	require.NoError(t, err)
+	assert.Equal(t, new(user.ID), creator(viaKey(t, apiKey)), "the maker of a tagged key that records it apart")
+
+	authID := types.MustAuthID()
+	require.NoError(t, s.SetAuthCacheEntry(authID, types.NewRegisterAuthRequest(&types.RegistrationData{
+		MachineKey: key.NewMachine().Public(),
+		NodeKey:    key.NewNode().Public(),
+		Hostname:   "cli-node",
+	})))
+
+	byLogin, _, err := s.HandleNodeFromAuthPath(authID, types.UserID(user.ID), nil, util.RegisterMethodCLI)
+	require.NoError(t, err)
+	assert.Equal(t, new(user.ID), creator(byLogin), "a login")
+}
+
+var errRefused = errors.New("tag:ci does not own tag:prod")
+
+// TestCreateAuthKeyIfHoldsThePolicy: a key's check reads the policy and the
+// key is stored later. A policy write that would refuse the key waits for
+// it, so no key is stored under a policy its check did not read. Without
+// the lock the policy write finishes first.
+func TestCreateAuthKeyIfHoldsThePolicy(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": [], "tag:prod": ["tag:ci"]}}`))
+	require.NoError(t, err)
+
+	k := db.NewPreAuthKey{Tags: []string{"tag:prod"}, Expiration: new(time.Now().Add(time.Hour)), ByToken: true}
+
+	checked, release := make(chan struct{}), make(chan struct{})
+	made := make(chan error, 1)
+
+	go func() {
+		_, _, err := s.CreateAuthKeyIf(k, func(pol TagPolicy) error {
+			if !pol.TagOwnedByTags("tag:prod", []string{"tag:ci"}) {
+				return errRefused
+			}
+
+			close(checked)
+			<-release
+
+			return nil
+		})
+		made <- err
+	}()
+
+	<-checked
+
+	policyDone := make(chan error, 1)
+
+	go func() {
+		_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": [], "tag:prod": []}}`))
+		policyDone <- err
+	}()
+
+	select {
+	case err := <-policyDone:
+		t.Fatalf("the policy changed between a key's check and its write (%v)", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(release)
+	require.NoError(t, <-made)
+	require.NoError(t, <-policyDone)
+
+	_, _, err = s.CreateAuthKeyIf(k, func(pol TagPolicy) error {
+		if !pol.TagOwnedByTags("tag:prod", []string{"tag:ci"}) {
+			return errRefused
+		}
+
+		return nil
+	})
+	require.ErrorIs(t, err, errRefused, "the new policy holds for the next key")
+}
+
+// TestCredentialCreatesHoldThePolicy: the check of each credential that
+// reads the policy runs under the lock every policy write takes, and the
+// write follows before the lock is let go. TryLock shows it without timing;
+// TestCreateAuthKeyIfHoldsThePolicy shows a policy write waiting.
+func TestCredentialCreatesHoldThePolicy(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": []}}`))
+	require.NoError(t, err)
+
+	held := func(TagPolicy) error {
+		if s.policyMu.TryLock() {
+			s.policyMu.Unlock()
+
+			return errors.New("the check ran without the policy lock") //nolint:err113
+		}
+
+		return nil
+	}
+
+	_, _, err = s.CreateAuthKeyIf(db.NewPreAuthKey{Tags: []string{"tag:ci"}}, held)
+	require.NoError(t, err, "auth key")
+
+	_, _, err = s.CreateOAuthClientIf(db.NewOAuthClient{Scopes: []string{"auth_keys"}, Tags: []string{"tag:ci"}}, held)
+	require.NoError(t, err, "OAuth client")
+
+	_, _, err = s.CreateOAuthClientIf(db.NewOAuthClient{Scopes: []string{"auth_keys"}}, func(TagPolicy) error { return errRefused })
+	require.ErrorIs(t, err, errRefused, "a refused check writes nothing")
+
+	clients, err := s.ListOAuthClients()
+	require.NoError(t, err)
+	require.Len(t, clients, 1)
+
+	node := s.CreateRegisteredNodeForTest(s.CreateUserForTest("tagged"), "tagged")
+	nv := s.PutNodeInStoreForTest(*node)
+
+	_, _, err = s.SetNodeTagsIf(nv.ID(), []string{"tag:ci"}, func(pol TagPolicy) (string, error) { return "", held(pol) })
+	require.NoError(t, err, "node tags")
+
+	_, _, err = s.SetNodeTagsIf(nv.ID(), []string{"tag:ci"}, func(TagPolicy) (string, error) { return "", errRefused })
+	require.ErrorIs(t, err, errRefused)
+}
+
+// TestPolicyChecksRunTogether: checks hold the policy lock shared, so tag
+// writes and credential creates do not queue behind each other, and tag
+// writes share a batch of the NodeStore's writer. Each check waits inside
+// the lock until every other is inside too; an exclusive lock fails it.
+func TestPolicyChecksRunTogether(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": []}}`))
+	require.NoError(t, err)
+
+	user := s.CreateUserForTest("together")
+
+	const writes = 4
+
+	var inside sync.WaitGroup
+	inside.Add(writes + 1)
+
+	all := make(chan struct{})
+
+	go func() { inside.Wait(); close(all) }()
+
+	together := func(TagPolicy) error {
+		inside.Done()
+
+		select {
+		case <-all:
+			return nil
+		case <-time.After(10 * time.Second):
+			return errors.New("a check ran alone") //nolint:err113
+		}
+	}
+
+	errs := make(chan error, writes+1)
+
+	var wg sync.WaitGroup
+
+	for i := range writes {
+		nv := s.PutNodeInStoreForTest(*s.CreateRegisteredNodeForTest(user, fmt.Sprintf("together-%d", i)))
+
+		wg.Go(func() {
+			_, _, err := s.SetNodeTagsIf(nv.ID(), []string{"tag:ci"}, func(pol TagPolicy) (string, error) { return "", together(pol) })
+			errs <- err
+		})
+	}
+
+	wg.Go(func() {
+		_, _, err := s.CreateAuthKeyIf(db.NewPreAuthKey{Tags: []string{"tag:ci"}}, together)
+		errs <- err
+	})
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+}
+
+// TestCheckFinishesBehindAQueuedPolicyWrite: a policy write that queues
+// while a check holds the lock shared waits for that check's write, which
+// still finishes: the writer of the NodeStore never waits for the lock.
+func TestCheckFinishesBehindAQueuedPolicyWrite(t *testing.T) {
+	_, s, nodeID := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": []}}`))
+	require.NoError(t, err)
+
+	policyDone := make(chan error, 1)
+
+	_, _, err = s.SetNodeTagsIf(nodeID, []string{"tag:ci"}, func(TagPolicy) (string, error) {
+		go func() {
+			_, _, err := s.UpdatePolicy([]byte(`{"tagOwners": {"tag:ci": [], "tag:web": []}}`))
+			policyDone <- err
+		}()
+
+		// A queued writer makes TryRLock fail.
+		for s.policyMu.TryRLock() {
+			s.policyMu.RUnlock()
+			runtime.Gosched()
+		}
+
+		return "", nil
+	})
+	require.NoError(t, err, "the tag write finishes with a policy write queued")
+	require.NoError(t, <-policyDone)
+}
+
 // TestLoadedExpiryIsUTC proves an expiry the database returns in another zone is
 // served in UTC. PostgreSQL returns the server's zone, where the latest accepted
 // expiry is in the year 10000 and cannot be encoded.
@@ -2312,7 +2648,7 @@ func TestLoadedExpiryIsUTC(t *testing.T) {
 
 	expiry := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	database, err := db.NewHeadscaleDatabase(persistTestConfig(dbPath))
+	database, err := db.NewHeadscaleDatabase(t.Context(), persistTestConfig(dbPath))
 	require.NoError(t, err)
 	require.NoError(t, database.DB.Model(&types.Node{}).Where("id = ?", nodeID).
 		Update("expiry", expiry.In(time.FixedZone("", 60*60))).Error)
@@ -2380,7 +2716,7 @@ func TestNewStateBoundsStoredClientReport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dbPath := t.TempDir() + "/headscale.db"
 			cfg := persistTestConfig(dbPath)
-			database, err := db.NewHeadscaleDatabase(cfg)
+			database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 			require.NoError(t, err)
 
 			user := database.CreateUserForTest("bound-user")
@@ -2397,7 +2733,7 @@ func TestNewStateBoundsStoredClientReport(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, database.Close())
 
-			s, err := NewState(cfg)
+			s, err := NewState(t.Context(), cfg)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = s.Close() })
 
@@ -2493,7 +2829,7 @@ func TestNewStateChecksNodeAddresses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dbPath := t.TempDir() + "/headscale.db"
 			cfg := persistTestConfig(dbPath)
-			database, err := db.NewHeadscaleDatabase(cfg)
+			database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 			require.NoError(t, err)
 
 			user := database.CreateUserForTest("address-user")
@@ -2506,7 +2842,7 @@ func TestNewStateChecksNodeAddresses(t *testing.T) {
 
 			require.NoError(t, database.Close())
 
-			s, err := NewState(cfg)
+			s, err := NewState(t.Context(), cfg)
 			if tt.wantErr == nil {
 				require.NoError(t, err)
 				require.NoError(t, s.Close())
@@ -2603,7 +2939,7 @@ func TestReauthKeepsOperationalMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, nodeID, relogged.ID(), "relogin must update the existing node")
 
-	assert.Equal(t, []netip.Prefix{route}, relogged.AnnouncedRoutes())
+	assert.Equal(t, []netip.Prefix{route}, relogged.AnnouncedRoutes().AsSlice())
 	assert.Equal(t, []netip.Prefix{route}, s.GetNodePrimaryRoutes(nodeID))
 	assert.True(t, node.Hostinfo().Equal(relogged.Hostinfo()))
 	assert.Equal(t, node.DiscoKey(), relogged.DiscoKey())
@@ -2754,7 +3090,7 @@ func TestUpdateUserRefreshesEmailDomainPolicy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := persistTestConfig(t.TempDir() + "/headscale.db")
-			database, err := db.NewHeadscaleDatabase(cfg)
+			database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 			require.NoError(t, err)
 
 			alice := database.CreateUserForTest("alice")
@@ -2771,7 +3107,7 @@ func TestUpdateUserRefreshesEmailDomainPolicy(t *testing.T) {
 			target := database.CreateRegisteredNodeForTest(targetUser, "target")
 			require.NoError(t, database.Close())
 
-			s, err := NewState(cfg)
+			s, err := NewState(t.Context(), cfg)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = s.Close() })
 
@@ -3148,7 +3484,7 @@ func TestUpdateUserRefreshesNodeCopiesWhenPolicyUpdateFails(t *testing.T) {
 func TestUserNameCollisionDoesNotBlockCreationOrRestart(t *testing.T) {
 	dbPath := t.TempDir() + "/headscale.db"
 	cfg := persistTestConfig(dbPath)
-	database, err := db.NewHeadscaleDatabase(cfg)
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
 	require.NoError(t, err)
 
 	user := database.CreateUserForTest("dup")
@@ -3160,7 +3496,7 @@ func TestUserNameCollisionDoesNotBlockCreationOrRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, database.Close())
 
-	s, err := NewState(cfg)
+	s, err := NewState(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if s != nil {
@@ -3211,4 +3547,1196 @@ func TestSetLastControlAddressWritesNodeStoreOutsidePersistMu(t *testing.T) {
 
 	s.persistMu.Unlock()
 	require.NoError(t, <-done)
+}
+
+func TestUpdateLocalUserRefusesOIDC(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	local, _, err := s.CreateUser(types.User{Name: "local-user"})
+	require.NoError(t, err)
+
+	oidc, _, err := s.CreateUser(types.User{Name: "oidc-user", Provider: util.RegisterMethodOIDC, ProviderIdentifier: sql.NullString{String: "/sub", Valid: true}})
+	require.NoError(t, err)
+
+	got, _, err := s.UpdateLocalUser(types.UserID(local.ID), func(u *types.User) { u.Email = "local@example.com" })
+	require.NoError(t, err)
+	assert.Equal(t, "local@example.com", got.Email)
+
+	_, _, err = s.UpdateLocalUser(types.UserID(oidc.ID), func(u *types.User) { u.DisplayName = "x" })
+	require.ErrorIs(t, err, db.ErrCannotChangeOIDCUser)
+
+	stored, err := s.GetUserByID(types.UserID(oidc.ID))
+	require.NoError(t, err)
+	assert.Empty(t, stored.DisplayName)
+}
+
+// TestPostgresUpdateUserRacingDelete: a delete that commits between the read and the
+// write of an update leaves no row, and the update says so rather than
+// answering a user that no longer exists.
+func TestPostgresUpdateUserRacingDelete(t *testing.T) {
+	s := newPostgresStateForTest(t)
+
+	u, _, err := s.CreateUser(types.User{Name: "racer"})
+	require.NoError(t, err)
+
+	_, _, err = s.UpdateUser(types.UserID(u.ID), func(u *types.User) error {
+		// Outside the update's transaction, on another connection.
+		require.NoError(t, s.db.DB.Unscoped().Delete(&types.User{}, u.ID).Error)
+
+		u.DisplayName = "late"
+
+		return nil
+	})
+	require.ErrorIs(t, err, db.ErrUserNotFound)
+}
+
+// TestLocalUserTexts: a local user cannot get a name or an email that
+// another user holds, and old rows that clash already stay editable.
+func TestLocalUserTexts(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) *State{
+		"sqlite": func(t *testing.T) *State {
+			t.Helper()
+
+			_, s, _ := persistTestSetup(t)
+			t.Cleanup(func() { _ = s.Close() })
+
+			return s
+		},
+		"postgres": newPostgresStateForTest,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t)
+
+			oidc, _, err := s.CreateUser(types.User{
+				Name: "carol", Email: "carol@corp.com", Provider: util.RegisterMethodOIDC,
+				ProviderIdentifier: sql.NullString{String: "https://idp/carol", Valid: true},
+			})
+			require.NoError(t, err)
+
+			taken := func(t *testing.T, err error, want error, holder *types.User) {
+				t.Helper()
+
+				var te *db.UserTakenError
+
+				require.ErrorAs(t, err, &te)
+				require.ErrorIs(t, err, want)
+				require.Equal(t, holder.ID, te.Holder.ID)
+			}
+
+			for _, tt := range []struct {
+				name string
+				user types.User
+				want error
+			}{
+				{"name equals a name", types.User{Name: "Carol"}, db.ErrUserNameTaken},
+				{"name equals an email", types.User{Name: "carol@corp.com"}, db.ErrUserNameTaken},
+				{"email equals an email", types.User{Name: "mallory", Email: "CAROL@corp.com"}, db.ErrUserEmailTaken},
+				{"email equals a provider identifier", types.User{Name: "mallory", Email: "https://idp/carol"}, db.ErrUserEmailTaken},
+				{"name wins when both clash", types.User{Name: "carol", Email: "carol@corp.com"}, db.ErrUserNameTaken},
+			} {
+				t.Run("create "+tt.name, func(t *testing.T) {
+					_, _, err := s.CreateLocalUser(tt.user)
+					taken(t, err, tt.want, oidc)
+				})
+			}
+
+			dave, _, err := s.CreateLocalUser(types.User{Name: "dave", Email: "dave@corp.com"})
+			require.NoError(t, err)
+
+			t.Run("update to another user's email", func(t *testing.T) {
+				_, _, err := s.UpdateLocalUser(types.UserID(dave.ID), func(u *types.User) { u.Email = "carol@corp.com" })
+				taken(t, err, db.ErrUserEmailTaken, oidc)
+			})
+
+			t.Run("a user does not clash with itself", func(t *testing.T) {
+				_, _, err := s.UpdateLocalUser(types.UserID(dave.ID), func(u *types.User) { u.Name, u.Email = "Dave", "DAVE@corp.com" })
+				require.NoError(t, err)
+			})
+
+			// A row from before the rule, through the path that does not check.
+			old, _, err := s.CreateUser(types.User{Name: "erin", Email: "carol@corp.com"})
+			require.NoError(t, err)
+
+			t.Run("an old clash leaves the other fields editable", func(t *testing.T) {
+				_, _, err := s.UpdateLocalUser(types.UserID(old.ID), func(u *types.User) { u.DisplayName = "Erin" })
+				require.NoError(t, err)
+			})
+
+			t.Run("an old clash can be repaired", func(t *testing.T) {
+				_, _, err := s.UpdateLocalUser(types.UserID(old.ID), func(u *types.User) { u.Email = "erin@corp.com" })
+				require.NoError(t, err)
+			})
+		})
+	}
+}
+
+// TestPostgresCreateLocalUserConcurrently: no unique index holds the email,
+// so the check and the insert must not interleave.
+func TestPostgresCreateLocalUserConcurrently(t *testing.T) {
+	s := newPostgresStateForTest(t)
+
+	var (
+		wg      sync.WaitGroup
+		created atomic.Int32
+	)
+
+	for i := range 8 {
+		wg.Go(func() {
+			_, _, err := s.CreateLocalUser(types.User{Name: "racer" + strconv.Itoa(i), Email: "same@corp.com"})
+			if err == nil {
+				created.Add(1)
+
+				return
+			}
+
+			assert.ErrorIs(t, err, db.ErrUserEmailTaken)
+		})
+	}
+
+	wg.Wait()
+	assert.Equal(t, int32(1), created.Load())
+}
+
+// TestLocalUserCannotMovePolicyRules runs the policy's own resolver: a local
+// user with a text of another user either moves that user's rule to itself
+// or makes it match nobody. The path that does not check shows both; the
+// local-user writes refuse them.
+func TestLocalUserCannotMovePolicyRules(t *testing.T) {
+	dbPath := t.TempDir() + "/headscale.db"
+	cfg := persistTestConfig(dbPath)
+
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
+	require.NoError(t, err)
+
+	alice, err := database.CreateUser(types.User{
+		Name: "alice", Email: "alice@corp.com", Provider: util.RegisterMethodOIDC,
+		ProviderIdentifier: sql.NullString{String: "https://idp/alice", Valid: true},
+	})
+	require.NoError(t, err)
+
+	// An Entra UPN: the name is the address, the email is empty.
+	bob, err := database.CreateUser(types.User{
+		Name: "bob@corp.com", Provider: util.RegisterMethodOIDC,
+		ProviderIdentifier: sql.NullString{String: "https://idp/bob", Valid: true},
+	})
+	require.NoError(t, err)
+
+	aliceIP := database.CreateRegisteredNodeForTest(alice, "alice-laptop").IPv4.String()
+	bobIP := database.CreateRegisteredNodeForTest(bob, "bob-laptop").IPv4.String()
+
+	require.NoError(t, database.Close())
+
+	s, err := NewState(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, _, err = s.UpdatePolicy([]byte(`{"acls": [
+		{"action": "accept", "src": ["alice@corp.com"], "dst": ["*:22"]},
+		{"action": "accept", "src": ["bob@corp.com"], "dst": ["*:80"]}
+	]}`))
+	require.NoError(t, err)
+
+	sources := func() string {
+		rules, _ := s.Filter()
+
+		var all []string
+		for _, r := range rules {
+			all = append(all, r.SrcIPs...)
+		}
+
+		return strings.Join(all, " ")
+	}
+
+	before := sources()
+	require.Contains(t, before, aliceIP)
+	require.Contains(t, before, bobIP)
+
+	_, _, err = s.CreateLocalUser(types.User{Name: "mallory", Email: "alice@corp.com"})
+	require.ErrorIs(t, err, db.ErrUserEmailTaken)
+
+	_, _, err = s.CreateLocalUser(types.User{Name: "mallory", Email: "bob@corp.com"})
+	require.ErrorIs(t, err, db.ErrUserEmailTaken)
+
+	mallory, _, err := s.CreateLocalUser(types.User{Name: "mallory"})
+	require.NoError(t, err)
+
+	_, _, err = s.UpdateLocalUser(types.UserID(mallory.ID), func(u *types.User) { u.Email = "bob@corp.com" })
+	require.ErrorIs(t, err, db.ErrUserEmailTaken)
+
+	require.Equal(t, before, sources(), "a refused write moves no rule")
+
+	// The same users through the unchecked path, to prove the resolver
+	// would have taken them.
+	_, _, err = s.CreateUser(types.User{Name: "eve", Email: "alice@corp.com"})
+	require.NoError(t, err)
+	require.NotContains(t, sources(), aliceIP, "two users with alice's email: her rule matches nobody")
+
+	_, _, err = s.UpdateUser(types.UserID(mallory.ID), func(u *types.User) error {
+		u.Email = "bob@corp.com"
+
+		return nil
+	})
+	require.NoError(t, err)
+	require.NotContains(t, sources(), bobIP, "mallory's email wins over bob's name: his rule means her")
+}
+
+// TestNodeWritesRefuseAnOldRevision holds every guarded node write: with
+// the revision read before another change, it is ErrNodeRevisionChanged and
+// changes nothing; with the current one, it writes.
+func TestNodeWritesRefuseAnOldRevision(t *testing.T) {
+	writes := map[string]func(s *State, id types.NodeID, rev string) error{
+		"patch": func(s *State, id types.NodeID, rev string) error {
+			_, _, err := s.PatchNode(id, rev, NodePatch{Name: new("web-1"), NeverExpires: true})
+
+			return err
+		},
+		"expire": func(s *State, id types.NodeID, rev string) error {
+			_, _, err := s.ExpireNodeIf(id, rev)
+
+			return err
+		},
+		"tags": func(s *State, id types.NodeID, rev string) error {
+			_, _, err := s.SetNodeTagsIf(id, []string{"tag:ci"}, func(TagPolicy) (string, error) { return rev, nil })
+
+			return err
+		},
+		"routes": func(s *State, id types.NodeID, rev string) error {
+			_, _, err := s.SetApprovedRoutesIf(id, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, rev)
+
+			return err
+		},
+		"delete": func(s *State, id types.NodeID, rev string) error {
+			_, err := s.DeleteNodeIf(id, rev)
+
+			return err
+		},
+	}
+
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			_, s, id := persistTestSetup(t)
+			t.Cleanup(func() { _ = s.Close() })
+
+			_, err := s.SetPolicy([]byte(`{"tagOwners": {"tag:ci": ["persist-user@"]}}`))
+			require.NoError(t, err)
+
+			old, _ := s.GetNodeByID(id)
+
+			_, _, err = s.RenameNode(id, "moved")
+			require.NoError(t, err)
+
+			now, _ := s.GetNodeByID(id)
+
+			require.ErrorIs(t, write(s, id, old.Revision()), ErrNodeRevisionChanged)
+
+			after, ok := s.GetNodeByID(id)
+			require.True(t, ok, "a refused write keeps the node")
+			assert.Equal(t, now.Revision(), after.Revision(), "a refused write changes nothing")
+
+			require.NoError(t, write(s, id, now.Revision()))
+		})
+	}
+}
+
+// TestTagWriteAfterUserLoginIsRefused: a tag write read before the node
+// logged in again as a user must not take the node from that user. The
+// login is the owner change the login path makes, through the same writer.
+func TestTagWriteAfterUserLoginIsRefused(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, err := s.SetPolicy([]byte(`{"tagOwners": {"tag:ci": ["persist-user@"], "tag:db": ["persist-user@"]}}`))
+	require.NoError(t, err)
+
+	userOwned, _ := s.GetNodeByID(id)
+	owner := userOwned.UserID().Get()
+
+	tagged, _, err := s.SetNodeTags(id, []string{"tag:ci"})
+	require.NoError(t, err)
+
+	read := tagged.Revision()
+
+	s.nodeStore.UpdateNode(id, func(n *types.Node) {
+		n.Tags = nil
+		n.UserID = new(owner)
+	})
+
+	_, _, err = s.SetNodeTagsIf(id, []string{"tag:db"}, func(TagPolicy) (string, error) { return read, nil })
+	require.ErrorIs(t, err, ErrNodeRevisionChanged)
+
+	n, _ := s.GetNodeByID(id)
+	assert.False(t, n.IsTagged(), "the node stays with its user")
+}
+
+// TestTwoTagWritesFromOneRevision: two writers that read the same revision
+// race; exactly one writes.
+func TestTwoTagWritesFromOneRevision(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	_, err := s.SetPolicy([]byte(`{"tagOwners": {"tag:ci": ["persist-user@"], "tag:db": ["persist-user@"]}}`))
+	require.NoError(t, err)
+
+	n, _ := s.GetNodeByID(id)
+	rev := n.Revision()
+
+	errs := make(chan error, 2)
+
+	for _, tag := range []string{"tag:ci", "tag:db"} {
+		go func() {
+			_, _, err := s.SetNodeTagsIf(id, []string{tag}, func(TagPolicy) (string, error) { return rev, nil })
+			errs <- err
+		}()
+	}
+
+	first, second := <-errs, <-errs
+	refused := 0
+
+	for _, err := range []error{first, second} {
+		if errors.Is(err, ErrNodeRevisionChanged) {
+			refused++
+		} else {
+			require.NoError(t, err)
+		}
+	}
+
+	assert.Equal(t, 1, refused)
+}
+
+// TestPatchNode holds the name and the expiry changing together: a name
+// taken refuses the expiry too, "" resets to the hostname's name, and null
+// keeps the stored time behind the switch.
+func TestPatchNode(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	other := s.CreateRegisteredNodeForTest(s.CreateUserForTest("bob"), "other")
+	s.PutNodeInStoreForTest(*other)
+
+	before, _ := s.GetNodeByID(id)
+	later := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Microsecond)
+
+	_, _, err := s.PatchNode(id, "", NodePatch{Name: new(other.GivenName), Expiry: &later})
+	require.ErrorIs(t, err, ErrNodeNameNotUnique)
+
+	n, _ := s.GetNodeByID(id)
+	assert.Equal(t, before.Revision(), n.Revision(), "neither changed")
+
+	_, _, err = s.PatchNode(id, "", NodePatch{Name: new("Web-1"), Expiry: &later})
+	require.ErrorIs(t, err, ErrGivenNameInvalid, "a capital letter is refused, not lowered")
+
+	_, _, err = s.PatchNode(id, "", NodePatch{Expiry: &later, NeverExpires: true})
+	require.ErrorIs(t, err, ErrNodePatchExpiryAndNever)
+
+	n, _, err = s.PatchNode(id, "", NodePatch{Name: new("web-1"), Expiry: &later})
+	require.NoError(t, err)
+	assert.Equal(t, "web-1", n.GivenName())
+
+	exp, ok := n.KeyExpiry()
+	require.True(t, ok)
+	assert.True(t, exp.Equal(later))
+
+	// Cut to microseconds, as PostgreSQL keeps it: SQLite would keep the
+	// nanoseconds that the answer does not show.
+	nanos := time.Date(2099, 7, 1, 0, 0, 0, 123456999, time.UTC)
+	n, _, err = s.PatchNode(id, "", NodePatch{Expiry: &nanos})
+	require.NoError(t, err)
+
+	stored, err := s.DB().GetNodeByID(id)
+	require.NoError(t, err)
+	assert.Equal(t, nanos.Truncate(time.Microsecond), stored.Expiry.UTC())
+	assert.Equal(t, nanos.Truncate(time.Microsecond), n.Expiry().Get())
+
+	_, _, err = s.PatchNode(id, "", NodePatch{Expiry: &later})
+	require.NoError(t, err)
+
+	n, _, err = s.PatchNode(id, "", NodePatch{Name: new(""), NeverExpires: true})
+	require.NoError(t, err)
+	assert.Equal(t, "persist-node", n.GivenName(), "reset to the hostname's name")
+
+	_, ok = n.KeyExpiry()
+	assert.False(t, ok)
+	assert.True(t, n.Expiry().Get().Equal(later), "the stored time stays")
+
+	// A reset that ends on the name the node has renames nothing, so the
+	// node is not sent a new DNS config.
+	s.selfRefreshMu.Lock()
+	s.selfRefresh = nil
+	s.selfRefreshMu.Unlock()
+
+	_, _, err = s.PatchNode(id, "", NodePatch{Name: new("")})
+	require.NoError(t, err)
+
+	s.selfRefreshMu.Lock()
+	assert.Empty(t, s.selfRefresh, "no rename, no refresh")
+	s.selfRefreshMu.Unlock()
+}
+
+// TestRevisionSurvivesRestart: a revision read before a restart still
+// guards the write after it, though the database keeps less of a time than
+// memory does.
+func TestRevisionSurvivesRestart(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) *State{
+		"sqlite": func(t *testing.T) *State {
+			t.Helper()
+
+			_, s, _ := persistTestSetup(t)
+			t.Cleanup(func() { _ = s.Close() })
+
+			return s
+		},
+		"postgres": newPostgresStateForTest,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t)
+
+			node := s.CreateRegisteredNodeForTest(s.CreateUserForTest("restart-user"), "restart-node")
+			s.PutNodeInStoreForTest(*node)
+
+			// A time with nanoseconds, as an expire at the server's clock.
+			at := time.Now().Add(time.Hour).Truncate(time.Microsecond).Add(789 * time.Nanosecond)
+
+			n, _, err := s.PatchNode(node.ID, "", NodePatch{Expiry: &at})
+			require.NoError(t, err)
+
+			rev := n.Revision()
+
+			require.NoError(t, s.Close())
+
+			s, err = NewState(t.Context(), s.cfg)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = s.Close() })
+
+			_, _, err = s.PatchNode(node.ID, rev, NodePatch{Name: new("after-restart")})
+			require.NoError(t, err, "the revision read before the restart still matches")
+		})
+	}
+}
+
+// TestDeleteNodeIfAfterAnotherDelete: a guarded delete that finds the row
+// gone, because an old delete removed it and has not reached the NodeStore
+// yet, frees nothing: that delete frees the addresses, once, and a node
+// registered between the two never shares an address.
+func TestDeleteNodeIfAfterAnotherDelete(t *testing.T) {
+	s, node := deleteRaceSetup(t)
+
+	// The old delete's row delete commits; it has not reached the NodeStore.
+	require.NoError(t, s.db.DeleteNode(node.AsStruct()))
+
+	_, err := s.DeleteNodeIf(node.ID(), "")
+	require.ErrorIs(t, err, ErrNodeNotInNodeStore)
+
+	_, _, err = s.ipAlloc.Next()
+	require.ErrorIs(t, err, db.ErrCouldNotAllocateIP, "the guarded delete freed nothing")
+
+	// The old delete goes on.
+	s.nodeStore.DeleteNode(node.ID())
+	s.ipAlloc.FreeIPs(node.IPs())
+
+	_, _, err = s.ipAlloc.Next()
+	require.NoError(t, err)
+
+	_, _, err = s.ipAlloc.Next()
+	require.ErrorIs(t, err, db.ErrCouldNotAllocateIP, "freed once")
+}
+
+// TestDeleteNodeIfRacingDeleteNoDataRace runs a guarded delete and an old
+// delete of one node at once, for the race detector: the node ends deleted
+// and its address free. It cannot see a second free, which removes from a
+// set; TestDeleteNodeIfAfterAnotherDelete holds that.
+func TestDeleteNodeIfRacingDeleteNoDataRace(t *testing.T) {
+	for range 50 {
+		s, node := deleteRaceSetup(t)
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() { _, _ = s.DeleteNodeIf(node.ID(), "") })
+		wg.Go(func() { _, _ = s.DeleteNode(node) })
+		wg.Wait()
+
+		_, ok := s.GetNodeByID(node.ID())
+		require.False(t, ok)
+
+		_, _, err := s.ipAlloc.Next()
+		require.NoError(t, err)
+
+		require.NoError(t, s.Close())
+	}
+}
+
+// TestDeleteNodeIfPanicGivesClaimBack: a row delete that panics, recovered
+// as the HTTP server's recoverer does, leaves no claim behind: the node
+// takes admin writes and a delete again.
+func TestDeleteNodeIfPanicGivesClaimBack(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	require.NoError(t, s.db.DB.Callback().Delete().Before("gorm:delete").
+		Register("panic_node_delete", func(tx *gorm.DB) {
+			if tx.Statement.Table == "nodes" {
+				panic("injected")
+			}
+		}))
+
+	func() {
+		defer func() { require.NotNil(t, recover()) }()
+
+		_, _ = s.DeleteNodeIf(id, "")
+	}()
+
+	require.NoError(t, s.db.DB.Callback().Delete().Remove("panic_node_delete"))
+
+	_, _, err := s.PatchNode(id, "", NodePatch{Name: new("after-panic")})
+	require.NoError(t, err, "no claim left behind")
+
+	_, _, err = s.SetApprovedRoutes(id, nil)
+	require.NoError(t, err)
+
+	_, err = s.DeleteNodeIf(id, "")
+	require.NoError(t, err, "persistMu was released")
+}
+
+// TestDeleteNodeRowOfNoNode: the row delete refuses a node view that holds
+// no node rather than dereference it.
+func TestDeleteNodeRowOfNoNode(t *testing.T) {
+	_, s, _ := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	require.ErrorIs(t, s.deleteNodeRow(types.NodeView{}), ErrNodeNotInNodeStore)
+}
+
+// deleteRaceSetup is a State whose IPv4 range holds two addresses: one node
+// has the first, the second is taken, so a free shows in the next
+// allocation.
+func deleteRaceSetup(t *testing.T) (*State, types.NodeView) {
+	t.Helper()
+
+	prefix := netip.MustParsePrefix("100.64.0.0/30")
+	cfg := persistTestConfig(t.TempDir() + "/headscale.db")
+	cfg.Prefixes.V4 = &prefix
+	cfg.Prefixes.V6 = nil
+	cfg.Prefixes.Allocation = types.IPAllocationStrategyRandom
+
+	s, err := NewState(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	user := s.CreateUserForTest("delete-user")
+	pak, err := s.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+	require.NoError(t, err)
+
+	node, _, err := s.HandleNodeFromPreAuthKey(tailcfg.RegisterRequest{
+		Auth:     &tailcfg.RegisterResponseAuth{AuthKey: pak.Key},
+		NodeKey:  key.NewNode().Public(),
+		Hostinfo: &tailcfg.Hostinfo{Hostname: "delete-node"},
+	}, key.NewMachine().Public())
+	require.NoError(t, err)
+
+	_, _, err = s.ipAlloc.Next()
+	require.NoError(t, err)
+
+	return s, node
+}
+
+// TestDeleteNodeIfKeepsNodeWholeOnDBFailure: when the row delete fails, the
+// node is as it would be had nobody tried. A write the node made while the
+// row was being deleted stays, its name does not move, the delete returns
+// no change, and the node takes guarded writes again.
+func TestDeleteNodeIfKeepsNodeWholeOnDBFailure(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	before, _ := s.GetNodeByID(id)
+
+	require.NoError(t, s.db.DB.Callback().Delete().Before("gorm:delete").
+		Register("fail_node_delete", func(tx *gorm.DB) {
+			if tx.Statement.Table == "nodes" {
+				// A session ends while the row is being deleted.
+				s.nodeStore.UpdateNode(id, func(n *types.Node) { n.Hostname = "reported-meanwhile" })
+
+				_ = tx.AddError(errInjectedNodeDelete)
+			}
+		}))
+	t.Cleanup(func() { _ = s.db.DB.Callback().Delete().Remove("fail_node_delete") })
+
+	c, err := s.DeleteNodeIf(id, before.Revision())
+	require.ErrorIs(t, err, errInjectedNodeDelete)
+	assert.Empty(t, c)
+
+	after, ok := s.GetNodeByID(id)
+	require.True(t, ok)
+	assert.Equal(t, "reported-meanwhile", after.Hostname(), "a write made in the window is not lost")
+	assert.Equal(t, before.GivenName(), after.GivenName())
+	assert.Equal(t, before.Revision(), after.Revision())
+
+	_, _, err = s.PatchNode(id, after.Revision(), NodePatch{Name: new("still-here")})
+	require.NoError(t, err, "the node takes guarded writes again")
+
+	_, err = s.db.GetNodeByID(id)
+	require.NoError(t, err, "the row stays")
+}
+
+// TestPatchNodeResetOntoItsNameTellsNobody: a reset whose base name another
+// node holds is bumped back to the name the node already has; peers hear of
+// a rename only when the stored name moves.
+func TestPatchNodeResetOntoItsNameTellsNobody(t *testing.T) {
+	_, s, id := persistTestSetup(t)
+	t.Cleanup(func() { _ = s.Close() })
+
+	first, ok := s.GetNodeByID(id)
+	require.True(t, ok)
+
+	base := first.Hostname()
+
+	_, _, err := s.PatchNode(id, "", NodePatch{Name: new("custom")})
+	require.NoError(t, err)
+
+	second := s.CreateRegisteredNodeForTest(s.CreateUserForTest("second"), "other")
+	s.PutNodeInStoreForTest(*second)
+
+	_, _, err = s.PatchNode(second.ID, "", NodePatch{Name: &base})
+	require.NoError(t, err)
+	s.DrainSelfRefreshes()
+
+	n, c, err := s.PatchNode(id, "", NodePatch{Name: new("")})
+	require.NoError(t, err)
+	require.NotEqual(t, base, n.GivenName(), "the reset is bumped off the taken name")
+	require.False(t, c.IsEmpty(), "the first reset renames the node")
+	require.NotEmpty(t, s.DrainSelfRefreshes())
+
+	again, repeat, err := s.PatchNode(id, n.Revision(), NodePatch{Name: new("")})
+	require.NoError(t, err)
+	require.Equal(t, n.GivenName(), again.GivenName())
+	require.Equal(t, n.Revision(), again.Revision())
+	require.Empty(t, s.DrainSelfRefreshes())
+	require.True(t, repeat.IsEmpty(), "a reset that keeps the stored name tells no peer")
+}
+
+// TestRegistrationRefusesAKeyEndedAfterItsCheck: a registration read and
+// checked its key, then the key was revoked or expired; the write of the node
+// refuses it, for a new node and for a login with a new node key. A refused
+// new node gives its addresses back, and nodes that joined keep theirs: each
+// case has its own server whose address range holds two.
+func TestRegistrationRefusesAKeyEndedAfterItsCheck(t *testing.T) {
+	setup := func(t *testing.T) (*State, *types.User) {
+		t.Helper()
+
+		prefix := netip.MustParsePrefix("100.64.0.0/30")
+		cfg := persistTestConfig(t.TempDir() + "/headscale.db")
+		cfg.Prefixes.V4 = &prefix
+		cfg.Prefixes.V6 = nil
+		cfg.Prefixes.Allocation = types.IPAllocationStrategyRandom
+
+		s, err := NewState(t.Context(), cfg)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = s.Close() })
+
+		return s, s.CreateUserForTest("ended-user")
+	}
+
+	// checkedKey is a key as a registration holds it after its checks.
+	checkedKey := func(t *testing.T, s *State, user *types.User, reusable bool) *types.PreAuthKey {
+		t.Helper()
+
+		made, err := s.CreatePreAuthKey(user.TypedID(), reusable, false, new(time.Now().Add(time.Hour)), nil)
+		require.NoError(t, err)
+
+		pak, err := s.GetPreAuthKey(made.Key)
+		require.NoError(t, err)
+		require.NoError(t, pak.Validate())
+
+		return pak
+	}
+
+	join := func(t *testing.T, s *State, user *types.User) (types.NodeView, tailcfg.RegisterRequest, key.MachinePublic, *types.PreAuthKeyNew) {
+		t.Helper()
+
+		made, err := s.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+		require.NoError(t, err)
+
+		machineKey := key.NewMachine().Public()
+		req := tailcfg.RegisterRequest{
+			Auth:     &tailcfg.RegisterResponseAuth{AuthKey: made.Key},
+			NodeKey:  key.NewNode().Public(),
+			Hostinfo: &tailcfg.Hostinfo{Hostname: "ended-node"},
+		}
+
+		node, _, err := s.HandleNodeFromPreAuthKey(req, machineKey)
+		require.NoError(t, err)
+
+		return node, req, machineKey, made
+	}
+
+	ends := []struct {
+		name string
+		end  func(*State, uint64) error
+		want string
+	}{
+		{"revoked", (*State).RevokePreAuthKey, "authkey revoked"},
+		{"expired", (*State).ExpirePreAuthKey, "authkey expired"},
+	}
+
+	for _, end := range ends {
+		for _, reusable := range []bool{false, true} {
+			t.Run(fmt.Sprintf("a new node, %s, reusable %t", end.name, reusable), func(t *testing.T) {
+				s, user := setup(t)
+				pak := checkedKey(t, s, user, reusable)
+				require.NoError(t, end.end(s, pak.ID))
+
+				_, err := s.createAndSaveNewNode(newNodeParams{
+					User:           *pak.User,
+					MachineKey:     key.NewMachine().Public(),
+					NodeKey:        key.NewNode().Public(),
+					Hostname:       "ended-node",
+					Hostinfo:       &tailcfg.Hostinfo{Hostname: "ended-node"},
+					RegisterMethod: util.RegisterMethodAuthKey,
+					PreAuthKey:     pak,
+				})
+
+				var pakErr types.PAKError
+				require.ErrorAs(t, err, &pakErr)
+				require.Equal(t, end.want, pakErr.Error())
+				require.Zero(t, s.ListNodes().Len())
+
+				// The refused node took no address, so two nodes join; then
+				// both addresses are held.
+				join(t, s, user)
+				join(t, s, user)
+
+				_, _, err = s.ipAlloc.Next()
+				require.ErrorIs(t, err, db.ErrCouldNotAllocateIP, "nodes that joined keep their addresses")
+			})
+
+			t.Run(fmt.Sprintf("a login with a new node key, %s, reusable %t", end.name, reusable), func(t *testing.T) {
+				s, user := setup(t)
+				node, regReq, machineKey, first := join(t, s, user)
+
+				pak := checkedKey(t, s, user, reusable)
+				req := regReq
+				req.NodeKey = key.NewNode().Public()
+
+				view, ok := s.GetNodeByID(node.ID())
+				require.True(t, ok)
+
+				reauth, err := pakReregister(view, pak, req.NodeKey, time.Now())
+				require.NoError(t, err)
+				require.True(t, reauth, "precondition: the login writes the key")
+
+				require.NoError(t, end.end(s, pak.ID))
+
+				_, _, err = s.reregisterNodeWithPAK(view, pak, nil, req, machineKey, "ended-node", req.Hostinfo.Clone())
+
+				var pakErr types.PAKError
+				require.ErrorAs(t, err, &pakErr)
+				require.Equal(t, end.want, pakErr.Error())
+
+				after, ok := s.GetNodeByID(node.ID())
+				require.True(t, ok)
+				require.Equal(t, regReq.NodeKey, after.NodeKey(), "the node is as it was")
+				require.Equal(t, first.ID, after.AuthKeyID().Get())
+			})
+		}
+	}
+}
+
+// loginOnBothDatabases runs test on a State on SQLite and on one on
+// PostgreSQL; the PostgreSQL half skips when no server starts.
+func loginOnBothDatabases(t *testing.T, test func(t *testing.T, s *State)) {
+	t.Helper()
+
+	t.Run("sqlite", func(t *testing.T) {
+		s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = s.Close() })
+
+		test(t, s)
+	})
+	t.Run("postgres", func(t *testing.T) { test(t, newPostgresStateForTest(t)) })
+}
+
+// TestRefusedReauthIsNeverVisible: a login with a new node key whose key the
+// claim refuses shows that key to no reader, no peer and no other persist,
+// before the refusal or after it, also when the row update itself fails.
+func TestRefusedReauthIsNeverVisible(t *testing.T) {
+	for _, rowFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("row update fails %t", rowFails), func(t *testing.T) {
+			loginOnBothDatabases(t, func(t *testing.T, s *State) {
+				t.Helper()
+
+				user := s.CreateUserForTest("refused")
+
+				join := func(host string) (types.NodeView, tailcfg.RegisterRequest, key.MachinePublic) {
+					made, err := s.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+					require.NoError(t, err)
+
+					mk := key.NewMachine().Public()
+					req := tailcfg.RegisterRequest{
+						Auth:     &tailcfg.RegisterResponseAuth{AuthKey: made.Key},
+						NodeKey:  key.NewNode().Public(),
+						Hostinfo: &tailcfg.Hostinfo{Hostname: host},
+					}
+
+					n, _, err := s.HandleNodeFromPreAuthKey(req, mk)
+					require.NoError(t, err)
+
+					return n, req, mk
+				}
+
+				node, regReq, machineKey := join("target")
+				peer, _, _ := join("peer")
+
+				// The key passed its checks, then was revoked.
+				made, err := s.CreatePreAuthKey(user.TypedID(), false, false, new(time.Now().Add(time.Hour)), nil)
+				require.NoError(t, err)
+				pak, err := s.GetPreAuthKey(made.Key)
+				require.NoError(t, err)
+				require.NoError(t, s.RevokePreAuthKey(pak.ID))
+
+				if rowFails {
+					if s.cfg.Database.Type == types.DatabasePostgres {
+						require.NoError(t, s.db.DB.Exec(`CREATE FUNCTION refuse() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$ LANGUAGE plpgsql`).Error)
+						require.NoError(t, s.db.DB.Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON nodes FOR EACH ROW EXECUTE FUNCTION refuse()`).Error)
+					} else {
+						require.NoError(t, s.db.DB.Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON nodes BEGIN SELECT RAISE(ABORT, 'refused'); END`).Error)
+					}
+				}
+
+				req := regReq
+				req.NodeKey = key.NewNode().Public()
+
+				requireOldKey := func(why string) {
+					t.Helper()
+
+					got, ok := s.GetNodeByID(node.ID())
+					require.True(t, ok)
+					require.Equal(t, regReq.NodeKey, got.NodeKey(), "an admin read, "+why)
+
+					for _, p := range s.ListPeers(peer.ID()).All() {
+						if p.ID() == node.ID() {
+							require.Equal(t, regReq.NodeKey, p.NodeKey(), "a peer, "+why)
+						}
+					}
+				}
+
+				var windowPersist error
+
+				pool := s.db.DB.ConnPool
+				barrier := &beforeNodeTransaction{ConnPool: pool, before: func() {
+					requireOldKey("while the claim runs")
+
+					// What a map update's persist writes in that window.
+					fresh, _ := s.nodeStore.GetNode(node.ID())
+					windowPersist = s.db.DB.Select(nodeUpdateColumns).Updates(fresh.AsStruct()).Error
+				}}
+				s.db.DB.ConnPool = barrier
+				s.db.DB.Statement.ConnPool = barrier
+
+				restore := func() {
+					s.db.DB.ConnPool = pool
+					s.db.DB.Statement.ConnPool = pool
+				}
+				defer restore()
+
+				view, _ := s.GetNodeByID(node.ID())
+				_, _, err = s.reregisterNodeWithPAK(view, pak, nil, req, machineKey, "target", req.Hostinfo.Clone())
+
+				restore()
+
+				require.True(t, barrier.fired.Load())
+				require.Error(t, err)
+
+				if rowFails {
+					require.Error(t, windowPersist)
+				} else {
+					require.ErrorIs(t, err, types.PAKError("authkey revoked"))
+					require.NoError(t, windowPersist)
+				}
+
+				requireOldKey("after the refusal")
+
+				_, err = s.persistNode(view)
+				require.Equal(t, rowFails, err != nil)
+
+				row, err := s.db.GetNodeByID(node.ID())
+				require.NoError(t, err)
+				require.Equal(t, regReq.NodeKey, row.NodeKey, "the row")
+			})
+		})
+	}
+}
+
+// TestLoginKeepsItsOwnerOverAProfileRefresh: a refresh of a user's profile
+// and a map request of the old session that changes only NetInfo, between a
+// login's read of the node and its publish, change neither the node's owner,
+// nor its auth key, nor the host name and requested tags of its Hostinfo. The
+// login's writes and the map request's NetInfo hold in the NodeStore, in the
+// row after the next ordinary persist, for a peer and in what the login
+// answers.
+func TestLoginKeepsItsOwnerOverAProfileRefresh(t *testing.T) {
+	for _, toTag := range []bool{true, false} {
+		t.Run(fmt.Sprintf("to tag %t", toTag), func(t *testing.T) {
+			loginOnBothDatabases(t, func(t *testing.T, s *State) {
+				t.Helper()
+
+				owner := s.CreateUserForTest("owner")
+				_, err := s.SetPolicy([]byte(`{"tagOwners":{"tag:review":["owner@"]},
+					"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`))
+				require.NoError(t, err)
+
+				userKey, err := s.CreatePreAuthKey(owner.TypedID(), true, false, nil, nil)
+				require.NoError(t, err)
+				tagKey, err := s.CreatePreAuthKey(owner.TypedID(), true, false, nil, []string{"tag:review"})
+				require.NoError(t, err)
+
+				from, to := userKey, tagKey
+				if !toTag {
+					from, to = tagKey, userKey
+				}
+
+				peer := registerForPAKRereg(t, s, userKey)
+				c := registerForPAKRereg(t, s, from)
+				require.Equal(t, !toTag, c.node.IsTagged())
+
+				// The login asks for the tags it gets, or for none, so each
+				// direction changes RequestTags.
+				var wantTags []string
+				if toTag {
+					wantTags = []string{"tag:review"}
+				} else {
+					_, ok := s.nodeStore.UpdateNode(c.node.ID(), func(n *types.Node) {
+						n.Hostinfo = n.Hostinfo.Clone()
+						n.Hostinfo.RequestTags = []string{"tag:review"}
+					})
+					require.True(t, ok)
+				}
+
+				mapDone := make(chan error, 1)
+
+				pool := s.db.DB.ConnPool
+				barrier := &inCommitLogin{ConnPool: pool, before: func() {
+					_, _, err := s.UpdateUser(types.UserID(owner.ID), func(u *types.User) error {
+						u.DisplayName = "Refreshed"
+
+						return nil
+					})
+					require.NoError(t, err)
+
+					// The old session reports a new DERP region and nothing else;
+					// it writes the NodeStore, then waits for persistMu.
+					old, ok := s.GetNodeByID(c.node.ID())
+					require.True(t, ok)
+
+					hi := old.Hostinfo().AsStruct()
+					hi.NetInfo = &tailcfg.NetInfo{PreferredDERP: 9}
+
+					go func() {
+						_, err := s.UpdateNodeFromMapRequest(c.node.ID(), tailcfg.MapRequest{NodeKey: old.NodeKey(), DiscoKey: old.DiscoKey(), Hostinfo: hi})
+						mapDone <- err
+					}()
+
+					waitParked(t, "[sync.Mutex.Lock", "UpdateNodeFromMapRequest")
+				}}
+				s.db.DB.ConnPool, s.db.DB.Statement.ConnPool = barrier, barrier
+
+				req := c.regReq
+				req.Auth = &tailcfg.RegisterResponseAuth{AuthKey: to.Key}
+				req.NodeKey = key.NewNode().Public()
+				req.Hostinfo = &tailcfg.Hostinfo{Hostname: "login-host", RequestTags: wantTags}
+				told, _, err := s.HandleNodeFromPreAuthKey(req, c.machineKey)
+
+				s.db.DB.ConnPool, s.db.DB.Statement.ConnPool = pool, pool
+
+				require.NoError(t, err)
+				require.True(t, barrier.fired.Load(), "the refresh ran inside the login")
+				require.NoError(t, <-mapDone)
+
+				live, ok := s.GetNodeByID(c.node.ID())
+				require.True(t, ok)
+
+				_, err = s.persistNode(live)
+				require.NoError(t, err)
+
+				row, err := s.db.GetNodeByID(c.node.ID())
+				require.NoError(t, err)
+
+				var seen types.NodeView
+
+				for _, p := range s.ListPeers(peer.node.ID()).All() {
+					if p.ID() == c.node.ID() {
+						seen = p
+					}
+				}
+
+				require.True(t, seen.Valid(), "the peer sees the node")
+
+				for what, tagged := range map[string]bool{
+					"the NodeStore": live.IsTagged(), "the row": row.IsTagged(),
+					"the peer": seen.IsTagged(), "the login's answer": told.IsTagged(),
+				} {
+					assert.Equal(t, toTag, tagged, "%s keeps the login's owner", what)
+				}
+
+				for what, n := range map[string]types.NodeView{"the NodeStore": live, "the login's answer": told} {
+					assert.Equal(t, to.ID, n.AuthKeyID().Get(), "%s: the key ID", what)
+					assert.Equal(t, to.ID, n.AuthKey().ID(), "%s: the key record", what)
+				}
+
+				for what, hi := range map[string]tailcfg.HostinfoView{
+					"the NodeStore": live.Hostinfo(), "the row": row.View().Hostinfo(),
+					"the peer": seen.Hostinfo(), "the login's answer": told.Hostinfo(),
+				} {
+					assert.Equal(t, "login-host", hi.Hostname(), "%s: the login's host name", what)
+					assert.Equal(t, wantTags, hi.RequestTags().AsSlice(), "%s: the login's requested tags", what)
+					assert.EqualValues(t, 9, hi.NetInfo().PreferredDERP(), "%s: the map request's NetInfo", what)
+				}
+
+				require.NotNil(t, row.AuthKeyID)
+				assert.Equal(t, to.ID, *row.AuthKeyID, "the row: the key ID")
+
+				if !toTag {
+					assert.Equal(t, owner.ID, live.User().ID(), "the NodeStore: the owner")
+				}
+			})
+		})
+	}
+}
+
+// TestLoginSurvivesAPersistBeforeItsPublish: a persist of the node between
+// the commit of a login and its publish to the NodeStore writes the login,
+// not the node the NodeStore still holds; persistMu is not held across that
+// publish.
+func TestLoginSurvivesAPersistBeforeItsPublish(t *testing.T) {
+	loginOnBothDatabases(t, func(t *testing.T, s *State) {
+		t.Helper()
+
+		user := s.CreateUserForTest("window")
+		k, err := s.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+		require.NoError(t, err)
+
+		c := registerForPAKRereg(t, s, k)
+		pak, err := s.GetPreAuthKey(k.Key)
+		require.NoError(t, err)
+
+		req := c.regReq
+		req.NodeKey = key.NewNode().Public()
+
+		// Hold the writer so the login's publish waits behind it.
+		entered, release := make(chan struct{}), make(chan struct{})
+
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+		defer releaseOnce()
+
+		go s.nodeStore.UpdateNode(c.node.ID(), func(*types.Node) {
+			close(entered)
+			<-release
+		})
+
+		<-entered
+
+		done := make(chan error, 1)
+
+		go func() {
+			_, err := c.reregister(c.node, pak, req)
+			done <- err
+		}()
+
+		waitParkedOnWriteQueue(t, "persistThenPublish")
+
+		live, _ := s.GetNodeByID(c.node.ID())
+		require.Equal(t, c.regReq.NodeKey, live.NodeKey(), "not published yet")
+
+		// What a map update persists in that window.
+		_, err = s.persistNode(live)
+		require.NoError(t, err)
+
+		row, err := s.db.GetNodeByID(c.node.ID())
+		require.NoError(t, err)
+		require.Equal(t, req.NodeKey, row.NodeKey, "the persist keeps the committed login")
+
+		releaseOnce()
+		require.NoError(t, <-done)
+
+		live, _ = s.GetNodeByID(c.node.ID())
+		require.Equal(t, req.NodeKey, live.NodeKey())
+	})
+}
+
+// TestUsersByIDsTakesItsContext: GetUsersByIDs, whose request ended, does
+// not wait for the database connection, as TestUserReadsTakeTheirContext.
+func TestUsersByIDsTakesItsContext(t *testing.T) {
+	s, err := NewState(t.Context(), persistTestConfig(t.TempDir()+"/headscale.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+
+	user := s.CreateUserForTest("alice")
+
+	held := s.db.DB.Begin()
+	require.NoError(t, held.Error)
+
+	defer held.Rollback()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for name, read := range map[string]func() error{
+		"by IDs": func() error {
+			_, err := s.GetUsersByIDs(ctx, []types.UserID{types.UserID(user.ID)})
+			return err
+		},
+	} {
+		done := make(chan error, 1)
+
+		go func() { done <- read() }()
+
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, context.Canceled, name)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waited for the connection", name)
+		}
+	}
+}
+
+// TestOrdinarySaveKeepsDeletedCreatorCleared: a save that read a tagged node
+// before its creator was deleted does not write the deleted user back. The
+// save is held after its read, as a slow one would be.
+func TestOrdinarySaveKeepsDeletedCreatorCleared(t *testing.T) {
+	cfg := persistTestConfig(t.TempDir() + "/headscale.db")
+	database, err := db.NewHeadscaleDatabase(t.Context(), cfg)
+	require.NoError(t, err)
+
+	user := database.CreateUserForTest("creator")
+	node := database.CreateRegisteredNodeForTest(user, "tagged")
+	node.UserID = nil
+	node.Tags = []string{"tag:ci"}
+	node.CreatedByUserID = &user.ID
+	require.NoError(t, database.DB.Model(node).Select("UserID", "Tags", "CreatedByUserID").Updates(node).Error)
+	require.NoError(t, database.Close())
+
+	s, err := NewState(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	view, ok := s.GetNodeByID(node.ID)
+	require.True(t, ok)
+	require.Equal(t, user.ID, view.CreatedByUserID().Get())
+
+	// Runs inside the save, after it read the node.
+	s.publishing[node.ID] = func(*types.Node) {
+		_, err := s.DeleteUser(types.UserID(user.ID))
+		require.NoError(t, err)
+
+		afterDelete, err := s.db.GetNodeByID(node.ID)
+		require.NoError(t, err)
+		require.Nil(t, afterDelete.CreatedByUserID)
+	}
+
+	_, err = s.persistNode(view)
+	require.NoError(t, err)
+
+	stored, err := s.db.GetNodeByID(node.ID)
+	require.NoError(t, err)
+	require.True(t, stored.IsTagged())
+	require.Nil(t, stored.CreatedByUserID, "an ordinary save wrote the deleted creator back")
 }

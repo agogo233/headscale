@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
@@ -26,12 +27,12 @@ func TestURLKeys(t *testing.T) {
 			typ = typ.Elem()
 		}
 
-		// shortcut: catches only HTTPURL leaves, lists of them and names ending
-		// in url, urls or address, not maps or pointers; list any other URL
-		// key in URLKeys by hand.
+		// shortcut: catches HTTPURL leaves and lists of them, names ending in
+		// url, urls or address, and keys whose example holds a URL; not maps
+		// or pointers without one. List any other URL key in URLKeys by hand.
 		name := f.Path[strings.LastIndex(f.Path, ".")+1:]
 		if typ == reflect.TypeFor[HTTPURL]() || strings.HasSuffix(name, "url") || strings.HasSuffix(name, "urls") ||
-			strings.HasSuffix(name, "address") {
+			strings.HasSuffix(name, "address") || strings.Contains(f.Field.Tag.Get("example"), "://") {
 			assert.Contains(t, URLKeys, f.Path)
 		}
 	}
@@ -51,7 +52,7 @@ func TestConfigFields(t *testing.T) {
 		"unix_socket",
 		"unix_socket_permission",
 		"trusted_proxies",
-		"disable_check_updates",
+		"check_updates",
 		"noise.private_key_path",
 		"prefixes.v4",
 		"prefixes.v6",
@@ -60,11 +61,12 @@ func TestConfigFields(t *testing.T) {
 		"policy.mode",
 		"log.level",
 		"log.format",
+		"node.device_approval",
 		"node.expiry",
 		"node.ephemeral.inactivity_timeout",
 		"node.routes.ha.probe_interval",
 		"node.routes.ha.probe_timeout",
-		"preauth_keys.revoked_retention",
+		"credentials.revoked_retention",
 		"derp.server.enabled",
 		"derp.server.region_id",
 		"derp.server.region_code",
@@ -74,11 +76,10 @@ func TestConfigFields(t *testing.T) {
 		"derp.server.private_key_path",
 		"derp.server.ipv4",
 		"derp.server.ipv6",
-		"derp.server.automatically_add_embedded_derp_region",
+		"derp.server.add_region_to_map",
 		"derp.urls",
 		"derp.paths",
-		"derp.auto_update_enabled",
-		"derp.update_frequency",
+		"derp.refresh_interval",
 		"database.type",
 		"database.debug",
 		"database.gorm.slow_threshold",
@@ -113,32 +114,34 @@ func TestConfigFields(t *testing.T) {
 		"tls.key_path",
 		"tls.acme.hostname",
 		"tls.acme.challenge_type",
-		"tls.acme.http_listen",
+		"tls.acme.http_listen_addr",
 		"tls.acme.url",
 		"tls.acme.email",
 		"tls.acme.cache_dir",
-		"oidc.only_start_if_oidc_is_available",
+		"oidc.require_provider_at_startup",
 		"oidc.issuer",
 		"oidc.client_id",
 		"oidc.client_secret",
 		"oidc.scope",
 		"oidc.extra_params",
 		"oidc.allowed_domains",
-		"oidc.allowed_users",
+		"oidc.allowed_emails",
 		"oidc.allowed_groups",
-		"oidc.email_verified_required",
+		"oidc.require_verified_email",
 		"oidc.use_expiry_from_token",
 		"oidc.pkce.enabled",
 		"oidc.pkce.method",
 		"logtail.enabled",
 		"taildrop.enabled",
 		"auto_update.enabled",
+		"auto_update.check_client_versions",
 		"tailsql.enabled",
 		"tailsql.state_dir",
 		"cli.address",
 		"cli.api_key",
 		"cli.timeout",
 		"cli.insecure",
+		"api.cors.allowed_origins",
 		"tuning.batch_change_delay",
 		"tuning.node_mapsession_buffered_chan_size",
 		"tuning.batcher_workers",
@@ -215,7 +218,7 @@ func TestConfigTree(t *testing.T) {
 		"node.ephemeral",
 		"node.routes",
 		"node.routes.ha",
-		"preauth_keys",
+		"credentials",
 		"derp",
 		"derp.server",
 		"database",
@@ -235,6 +238,8 @@ func TestConfigTree(t *testing.T) {
 		"auto_update",
 		"tailsql",
 		"cli",
+		"api",
+		"api.cors",
 		"tuning",
 	}
 
@@ -469,7 +474,7 @@ func TestConfigDocsStyle(t *testing.T) {
 		{
 			name:    "no Go field names",
 			check:   schema.goFieldNames,
-			rejects: []string{"Reloads every UpdateFrequency."},
+			rejects: []string{"Reloads every RefreshInterval."},
 			accepts: []string{"Requires MagicDNS and an IPv4 address."},
 		},
 		{
@@ -506,4 +511,34 @@ func TestConfigDocsStyle(t *testing.T) {
 		assert.Empty(t, undocumentedValues(tree))
 		assert.NotEmpty(t, ConfigValueDoc(reflect.TypeFor[PolicyMode](), "database"))
 	})
+}
+
+// TestConfigKeyNaming holds the naming rules in the comment of [Config]. It
+// rejects the shapes they ban; that a name reads as a verb phrase is left to
+// review.
+func TestConfigKeyNaming(t *testing.T) {
+	// Each exception with its reason.
+	except := map[string]string{
+		"database.gorm.skip_err_record_not_found": "debug-only; goes with a rework of query logging",
+	}
+
+	badBool := regexp.MustCompile(`^(enable|disable|no|skip|ignore)_|_enabled$`)
+	badDuration := regexp.MustCompile(`_(secs|seconds|ms|frequency)$`)
+
+	for _, f := range ConfigFields(&Config{}) {
+		if except[f.Path] != "" {
+			continue
+		}
+
+		name := f.Path[strings.LastIndex(f.Path, ".")+1:]
+
+		switch f.Field.Type {
+		case reflect.TypeFor[bool]():
+			assert.NotRegexp(t, badBool, name, "%s: boolean", f.Path)
+		case reflect.TypeFor[time.Duration]():
+			assert.NotRegexp(t, badDuration, name, "%s: duration", f.Path)
+		case reflect.TypeFor[ListenAddr]():
+			assert.Truef(t, strings.HasSuffix(name, "listen_addr"), "%s: listen address", f.Path)
+		}
+	}
 }

@@ -60,7 +60,7 @@ A secret takes the value itself or `file:<path>` to read it from a file, e.g.
 
 - Environment variables in the path are expanded.
 - Whitespace around the content of the file is trimmed, an empty file is an error.
-- `/debug/config` shows a literal secret as `<redacted>`.
+- `headscale generate config --running` and `/debug/config` show a literal secret as `<redacted>`.
 
 The secrets are [`database.postgres.pass`](#database.postgres.pass), [`oidc.client_secret`](#oidc.client_secret), [`cli.api_key`](#cli.api_key) and every setting of [`dns.challenge.provider`](#dns.challenge.provider), where a non-string one, such as acme-dns `config`, is the JSON in the file.
 
@@ -232,31 +232,33 @@ The CIDRs of reverse proxies whose `True-Client-IP`, `X-Real-IP` and `X-Forwarde
     ];
     ```
 
-## `disable_check_updates` { #disable_check_updates data-toc-label="disable_check_updates" }
+## `check_updates` { #check_updates data-toc-label="check_updates" }
 
 - **Type:** [boolean](#type-boolean)
-- **Default:** `false`
-- **Env:** `HEADSCALE_DISABLE_CHECK_UPDATES`
+- **Default:** `true`
+- **Env:** `HEADSCALE_CHECK_UPDATES`
 
-Skips the check for a newer headscale release that commands make at start.
+Checks for a newer headscale release when `serve` and `version` start.
 
 === "YAML"
 
     ```yaml
-    disable_check_updates: true
+    check_updates: false
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_DISABLE_CHECK_UPDATES=true
+    export HEADSCALE_CHECK_UPDATES=false
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.disable_check_updates = true;
+    services.headscale.settings.check_updates = false;
     ```
+
+Replaces `disable_check_updates` ([removed](#disable_check_updates)).
 
 ## `noise` { #noise data-toc-label="noise" }
 
@@ -558,6 +560,7 @@ Covers node key expiry, ephemeral nodes and subnet routes.
 
     ```yaml
     node:
+      device_approval: false
       expiry: 0s
       ephemeral:
         inactivity_timeout: 30m
@@ -565,6 +568,33 @@ Covers node key expiry, ephemeral nodes and subnet routes.
         ha:
           probe_interval: 10s
           probe_timeout: 5s
+    ```
+
+### `node.device_approval` { #node.device_approval data-toc-label="device_approval" }
+
+- **Type:** [boolean](#type-boolean)
+- **Default:** `false`
+- **Env:** `HEADSCALE_NODE_DEVICE_APPROVAL`
+
+Makes each new device wait for an administrator's approval before it joins the tailnet. Devices registered by hand or with a pre-approved auth key are approved at once.
+
+=== "YAML"
+
+    ```yaml
+    node:
+      device_approval: true
+    ```
+
+=== "Environment"
+
+    ```shell
+    export HEADSCALE_NODE_DEVICE_APPROVAL=true
+    ```
+
+=== "NixOS"
+
+    ```nix
+    services.headscale.settings.node.device_approval = true;
     ```
 
 ### `node.expiry` { #node.expiry data-toc-label="expiry" }
@@ -724,43 +754,47 @@ The maximum time to wait for a probe response before declaring a node unhealthy;
     services.headscale.settings.node.routes.ha.probe_timeout = "3s";
     ```
 
-## `preauth_keys` { #preauth_keys data-toc-label="preauth_keys" }
+## `credentials` { #credentials data-toc-label="credentials" }
 
-Covers the cleanup of revoked pre-auth keys. See [Pre authenticated key](registration.md#pre-authenticated-key).
+Covers the removal of revoked auth keys, API keys and OAuth clients.
 
-??? example "All `preauth_keys` keys and defaults"
+Replaces `preauth_keys` ([removed](#preauth_keys)).
+
+??? example "All `credentials` keys and defaults"
 
     ```yaml
-    preauth_keys:
+    credentials:
       revoked_retention: 168h
     ```
 
-### `preauth_keys.revoked_retention` { #preauth_keys.revoked_retention data-toc-label="revoked_retention" }
+### `credentials.revoked_retention` { #credentials.revoked_retention data-toc-label="revoked_retention" }
 
 - **Type:** [duration](#type-duration)
 - **Default:** `168h`
-- **Env:** `HEADSCALE_PREAUTH_KEYS_REVOKED_RETENTION`
+- **Env:** `HEADSCALE_CREDENTIALS_REVOKED_RETENTION`
 
-How long a revoked pre-auth key or OAuth client is kept retrievable before the background collector hard-deletes it. Keys still backing a node are kept until the node is deleted. A zero or negative duration disables the collector.
+How long a revoked auth key, API key or OAuth client is kept readable, with its state revoked, before an hourly job removes it. An auth key that a node still refers to is kept until the node is deleted. A zero or negative duration keeps revoked records for ever.
 
 === "YAML"
 
     ```yaml
-    preauth_keys:
+    credentials:
       revoked_retention: 720h
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_PREAUTH_KEYS_REVOKED_RETENTION=720h
+    export HEADSCALE_CREDENTIALS_REVOKED_RETENTION=720h
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.preauth_keys.revoked_retention = "720h";
+    services.headscale.settings.credentials.revoked_retention = "720h";
     ```
+
+Replaces `preauth_keys.revoked_retention` ([removed](#preauth_keys.revoked_retention)).
 
 ## `derp` { #derp data-toc-label="derp" }
 
@@ -780,12 +814,11 @@ The DERP map: the relay servers clients use when they cannot connect directly, f
         private_key_path: ""
         ipv4: ""
         ipv6: ""
-        automatically_add_embedded_derp_region: true
+        add_region_to_map: true
       urls:
         - https://controlplane.tailscale.com/derpmap/default
       paths: []
-      auto_update_enabled: true
-      update_frequency: 3h
+      refresh_interval: 3h
     ```
 
 ### `derp.server` { #derp.server data-toc-label="server" }
@@ -806,7 +839,7 @@ The embedded DERP server, a relay and STUN server run by headscale itself. See [
         private_key_path: ""
         ipv4: ""
         ipv6: ""
-        automatically_add_embedded_derp_region: true
+        add_region_to_map: true
     ```
 
 #### `derp.server.enabled` { #derp.server.enabled data-toc-label="enabled" }
@@ -1011,7 +1044,7 @@ The file holding the DERP server's private key, relative to the configuration fi
 - **Default:** `""`
 - **Env:** `HEADSCALE_DERP_SERVER_IPV4`
 
-The server's public IPv4 address, published in the DERP map so clients reach it without DNS. Empty publishes none.
+The server's public IPv4 address. Clients connect to it instead of resolving the [`server_url`](#server_url) hostname. Empty leaves them to DNS.
 
 === "YAML"
 
@@ -1039,7 +1072,7 @@ The server's public IPv4 address, published in the DERP map so clients reach it 
 - **Default:** `""`
 - **Env:** `HEADSCALE_DERP_SERVER_IPV6`
 
-The server's public IPv6 address, published in the DERP map so clients reach it without DNS. Empty publishes none.
+The server's public IPv6 address, used like [`derp.server.ipv4`](#derp.server.ipv4).
 
 === "YAML"
 
@@ -1061,11 +1094,11 @@ The server's public IPv6 address, published in the DERP map so clients reach it 
     services.headscale.settings.derp.server.ipv6 = "2001:db8::1";
     ```
 
-#### `derp.server.automatically_add_embedded_derp_region` { #derp.server.automatically_add_embedded_derp_region data-toc-label="automatically_add_embedded_derp_region" }
+#### `derp.server.add_region_to_map` { #derp.server.add_region_to_map data-toc-label="add_region_to_map" }
 
 - **Type:** [boolean](#type-boolean)
 - **Default:** `true`
-- **Env:** `HEADSCALE_DERP_SERVER_AUTOMATICALLY_ADD_EMBEDDED_DERP_REGION`
+- **Env:** `HEADSCALE_DERP_SERVER_ADD_REGION_TO_MAP`
 
 Adds the embedded server's region to the DERP map. When it is false and [`derp.server.enabled`](#derp.server.enabled) is true, [`derp.paths`](#derp.paths) is required: write the region there yourself.
 
@@ -1074,20 +1107,22 @@ Adds the embedded server's region to the DERP map. When it is false and [`derp.s
     ```yaml
     derp:
       server:
-        automatically_add_embedded_derp_region: false
+        add_region_to_map: false
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_DERP_SERVER_AUTOMATICALLY_ADD_EMBEDDED_DERP_REGION=false
+    export HEADSCALE_DERP_SERVER_ADD_REGION_TO_MAP=false
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.derp.server.automatically_add_embedded_derp_region = false;
+    services.headscale.settings.derp.server.add_region_to_map = false;
     ```
+
+Replaces `derp.server.automatically_add_embedded_derp_region` ([removed](#derp.server.automatically_add_embedded_derp_region)).
 
 ### `derp.urls` { #derp.urls data-toc-label="urls" }
 
@@ -1151,59 +1186,35 @@ DERP map files. The extension picks the format: `.yaml` or `.yml`, or Tailscale 
 
 Replaces `derp_map_path` ([removed](#derp_map_path)).
 
-### `derp.auto_update_enabled` { #derp.auto_update_enabled data-toc-label="auto_update_enabled" }
-
-- **Type:** [boolean](#type-boolean)
-- **Default:** `true`
-- **Env:** `HEADSCALE_DERP_AUTO_UPDATE_ENABLED`
-
-Reloads [`derp.urls`](#derp.urls) and [`derp.paths`](#derp.paths) every [`derp.update_frequency`](#derp.update_frequency).
-
-=== "YAML"
-
-    ```yaml
-    derp:
-      auto_update_enabled: false
-    ```
-
-=== "Environment"
-
-    ```shell
-    export HEADSCALE_DERP_AUTO_UPDATE_ENABLED=false
-    ```
-
-=== "NixOS"
-
-    ```nix
-    services.headscale.settings.derp.auto_update_enabled = false;
-    ```
-
-### `derp.update_frequency` { #derp.update_frequency data-toc-label="update_frequency" }
+### `derp.refresh_interval` { #derp.refresh_interval data-toc-label="refresh_interval" }
 
 - **Type:** [duration](#type-duration)
 - **Default:** `3h`
-- **Env:** `HEADSCALE_DERP_UPDATE_FREQUENCY`
+- **Env:** `HEADSCALE_DERP_REFRESH_INTERVAL`
 
-How often [`derp.auto_update_enabled`](#derp.auto_update_enabled) reloads the DERP map. Zero disables reloading.
+How often [`derp.urls`](#derp.urls) and [`derp.paths`](#derp.paths) are reloaded. Zero disables reloading.
 
 === "YAML"
 
     ```yaml
     derp:
-      update_frequency: 24h
+      refresh_interval: 24h
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_DERP_UPDATE_FREQUENCY=24h
+    export HEADSCALE_DERP_REFRESH_INTERVAL=24h
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.derp.update_frequency = "24h";
+    services.headscale.settings.derp.refresh_interval = "24h";
     ```
+
+Replaces `derp.auto_update_enabled` ([removed](#derp.auto_update_enabled)).
+Replaces `derp.update_frequency` ([removed](#derp.update_frequency)).
 
 ## `database` { #database data-toc-label="database" }
 
@@ -1641,7 +1652,7 @@ Replaces `db_user` ([removed](#db_user)).
 - **Default:** `""`
 - **Env:** `HEADSCALE_DATABASE_POSTGRES_PASS`
 
-The password, or `file:<path>` to read it from a file, read only when [`database.type`](#database.type) is `postgres`. `/debug/config` shows a literal password as `<redacted>` and a `file:` reference as written.
+The password, or `file:<path>` to read it from a file, read only when [`database.type`](#database.type) is `postgres`. `headscale generate config --running` and `/debug/config` show a literal password as `<redacted>` and a `file:` reference as written.
 
 === "YAML"
 
@@ -2260,16 +2271,20 @@ The servers asked for the zone's nameservers, each an IP or host with an optiona
 - **Default:** `{}`
 - **Env:** `HEADSCALE_DNS_CHALLENGE_PROVIDER` ([JSON object](#env))
 
-The DNS provider that writes challenge records: `name` selects it, the other keys are its settings. Keys are lowercased on load, at every depth; two that differ only in case are an error. Any setting may be `file:<path>` to read it from a file; a non-string one, such as acme-dns `config`, is the JSON in it. `/debug/config` shows `name` and `file:` references; every other setting is `<redacted>`, as any may be a credential. See [DNS-01 challenge provider](dns.md#dns-01-challenge-provider) to set a provider up, acme-dns included, and to set it from environment variables.
+The DNS provider that writes challenge records: `name` selects it, the other keys are its settings. Keys are lowercased on load, at every depth; two that differ only in case are an error. Any setting may be `file:<path>` to read it from a file; a non-string one, such as acme-dns `config`, is the JSON in it. `headscale generate config --running` and `/debug/config` show `name` and `file:` references; every other setting is `<redacted>`, as any may be a credential. See [DNS-01 challenge provider](dns.md#dns-01-challenge-provider) to set a provider up, acme-dns included, and to set it from environment variables.
 
-| Provider     | Settings                                                    |
-| ------------ | ----------------------------------------------------------- |
-| `acmedns`    | `config`, `password`, `server_url`, `subdomain`, `username` |
-| `cloudflare` | `api_token`, `zone_token`                                   |
-| `gigahost`   | `api_key`                                                   |
-| `hetzner`    | `api_token`                                                 |
-| `powerdns`   | `api_token`, `debug`, `server_id`, `server_url`             |
-| `rfc2136`    | `key`, `key_alg`, `key_name`, `server`                      |
+| Provider         | Settings                                                            |
+| ---------------- | ------------------------------------------------------------------- |
+| `acmedns`        | `config`, `password`, `server_url`, `subdomain`, `username`         |
+| `cloudflare`     | `api_token`, `zone_token`                                           |
+| `digitalocean`   | `auth_token`                                                        |
+| `gigahost`       | `api_key`                                                           |
+| `googleclouddns` | `gcp_application_default`, `gcp_project`                            |
+| `hetzner`        | `api_token`                                                         |
+| `ovh`            | `application_key`, `application_secret`, `consumer_key`, `endpoint` |
+| `porkbun`        | `api_key`, `api_secret_key`                                         |
+| `powerdns`       | `api_token`, `debug`, `server_id`, `server_url`                     |
+| `rfc2136`        | `key`, `key_alg`, `key_name`, `server`                              |
 
 Each text setting can also be set on its own as `HEADSCALE_DNS_CHALLENGE_PROVIDER_<SETTING>`, e.g. `HEADSCALE_DNS_CHALLENGE_PROVIDER_API_KEY`, which wins over the same setting in `HEADSCALE_DNS_CHALLENGE_PROVIDER` and in the configuration file. An object setting, such as the `config` of `acmedns`, goes inside the JSON object of `HEADSCALE_DNS_CHALLENGE_PROVIDER`, or in a JSON file that its own variable names with `file:<path>`. See [Environment variables](dns.md#environment-variables).
 
@@ -2312,7 +2327,7 @@ Headscale's own HTTPS certificate on [`listen_addr`](#listen_addr): from the fil
       acme:
         hostname: ""
         challenge_type: HTTP-01
-        http_listen: :http
+        http_listen_addr: :http
         url: ""
         email: ""
         cache_dir: /var/lib/headscale/cache
@@ -2387,7 +2402,7 @@ Gets the certificate from an ACME CA such as Let's Encrypt, and renews it. Setti
       acme:
         hostname: ""
         challenge_type: HTTP-01
-        http_listen: :http
+        http_listen_addr: :http
         url: ""
         email: ""
         cache_dir: /var/lib/headscale/cache
@@ -2431,11 +2446,11 @@ Replaces `tls_letsencrypt_hostname` ([removed](#tls_letsencrypt_hostname)).
 
 How the CA verifies that headscale controls [`tls.acme.hostname`](#tls.acme.hostname).
 
-| Value         | Meaning                                                                                                                                                                     |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HTTP-01`     | Has the CA fetch a token over HTTP on port 80, answered on [`tls.acme.http_listen`](#tls.acme.http_listen). TLS-ALPN-01 on [`listen_addr`](#listen_addr) stays enabled too. |
-| `TLS-ALPN-01` | Has the CA check a special certificate on port 443, answered on [`listen_addr`](#listen_addr), which must be reachable there.                                               |
-| `DNS-01`      | Has the CA look up a TXT record, which headscale writes through [`dns.challenge.provider`](#dns.challenge.provider). It needs no open port.                                 |
+| Value         | Meaning                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HTTP-01`     | Has the CA fetch a token over HTTP on port 80, answered on [`tls.acme.http_listen_addr`](#tls.acme.http_listen_addr). TLS-ALPN-01 on [`listen_addr`](#listen_addr) stays enabled too. |
+| `TLS-ALPN-01` | Has the CA check a special certificate on port 443, answered on [`listen_addr`](#listen_addr), which must be reachable there.                                                         |
+| `DNS-01`      | Has the CA look up a TXT record, which headscale writes through [`dns.challenge.provider`](#dns.challenge.provider). It needs no open port.                                           |
 
 === "YAML"
 
@@ -2459,11 +2474,11 @@ How the CA verifies that headscale controls [`tls.acme.hostname`](#tls.acme.host
 
 Replaces `tls_letsencrypt_challenge_type` ([removed](#tls_letsencrypt_challenge_type)).
 
-#### `tls.acme.http_listen` { #tls.acme.http_listen data-toc-label="http_listen" }
+#### `tls.acme.http_listen_addr` { #tls.acme.http_listen_addr data-toc-label="http_listen_addr" }
 
 - **Type:** [listen address](#type-listen-address)
 - **Default:** `:http`
-- **Env:** `HEADSCALE_TLS_ACME_HTTP_LISTEN`
+- **Env:** `HEADSCALE_TLS_ACME_HTTP_LISTEN_ADDR`
 
 The host:port serving HTTP-01 challenges; the port may be a name, as in `:http` for port 80. Other requests to it are redirected to [`server_url`](#server_url).
 
@@ -2472,19 +2487,19 @@ The host:port serving HTTP-01 challenges; the port may be a name, as in `:http` 
     ```yaml
     tls:
       acme:
-        http_listen: 0.0.0.0:80
+        http_listen_addr: 0.0.0.0:80
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_TLS_ACME_HTTP_LISTEN=0.0.0.0:80
+    export HEADSCALE_TLS_ACME_HTTP_LISTEN_ADDR=0.0.0.0:80
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.tls.acme.http_listen = "0.0.0.0:80";
+    services.headscale.settings.tls.acme.http_listen_addr = "0.0.0.0:80";
     ```
 
 Replaces `tls_letsencrypt_listen` ([removed](#tls_letsencrypt_listen)).
@@ -2587,7 +2602,7 @@ Login through an OpenID Connect provider. Setting [`oidc.issuer`](#oidc.issuer) 
 
     ```yaml
     oidc:
-      only_start_if_oidc_is_available: true
+      require_provider_at_startup: true
       issuer: ""
       client_id: ""
       client_secret: ""
@@ -2597,41 +2612,43 @@ Login through an OpenID Connect provider. Setting [`oidc.issuer`](#oidc.issuer) 
         - email
       extra_params: {}
       allowed_domains: []
-      allowed_users: []
+      allowed_emails: []
       allowed_groups: []
-      email_verified_required: true
+      require_verified_email: true
       use_expiry_from_token: false
       pkce:
         enabled: false
         method: S256
     ```
 
-### `oidc.only_start_if_oidc_is_available` { #oidc.only_start_if_oidc_is_available data-toc-label="only_start_if_oidc_is_available" }
+### `oidc.require_provider_at_startup` { #oidc.require_provider_at_startup data-toc-label="require_provider_at_startup" }
 
 - **Type:** [boolean](#type-boolean)
 - **Default:** `true`
-- **Env:** `HEADSCALE_OIDC_ONLY_START_IF_OIDC_IS_AVAILABLE`
+- **Env:** `HEADSCALE_OIDC_REQUIRE_PROVIDER_AT_STARTUP`
 
-Stops startup when the provider cannot be reached. False starts without OIDC, with CLI-based registration.
+Stops startup when the provider cannot be reached. False starts without OIDC, with CLI-based registration, until the next restart.
 
 === "YAML"
 
     ```yaml
     oidc:
-      only_start_if_oidc_is_available: false
+      require_provider_at_startup: false
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_OIDC_ONLY_START_IF_OIDC_IS_AVAILABLE=false
+    export HEADSCALE_OIDC_REQUIRE_PROVIDER_AT_STARTUP=false
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.oidc.only_start_if_oidc_is_available = false;
+    services.headscale.settings.oidc.require_provider_at_startup = false;
     ```
+
+Replaces `oidc.only_start_if_oidc_is_available` ([removed](#oidc.only_start_if_oidc_is_available)).
 
 ### `oidc.issuer` { #oidc.issuer data-toc-label="issuer" }
 
@@ -2693,7 +2710,7 @@ The client ID from the provider; required when [`oidc.issuer`](#oidc.issuer) is 
 - **Default:** `""`
 - **Env:** `HEADSCALE_OIDC_CLIENT_SECRET`
 
-The client secret from the provider, or `file:<path>` to read it from a file; required when [`oidc.issuer`](#oidc.issuer) is set. `/debug/config` shows a literal secret as `<redacted>` and a `file:` reference as written.
+The client secret from the provider, or `file:<path>` to read it from a file; required when [`oidc.issuer`](#oidc.issuer) is set. `headscale generate config --running` and `/debug/config` show a literal secret as `<redacted>` and a `file:` reference as written.
 
 === "YAML"
 
@@ -2815,11 +2832,11 @@ Admits only users whose email domain is listed. Empty admits any domain.
     ];
     ```
 
-### `oidc.allowed_users` { #oidc.allowed_users data-toc-label="allowed_users" }
+### `oidc.allowed_emails` { #oidc.allowed_emails data-toc-label="allowed_emails" }
 
 - **Type:** [list of strings](#type-list)
 - **Default:** `[]`
-- **Env:** `HEADSCALE_OIDC_ALLOWED_USERS` ([space-separated or JSON array](#env))
+- **Env:** `HEADSCALE_OIDC_ALLOWED_EMAILS` ([space-separated or JSON array](#env))
 
 Admits only users whose email address is listed. Empty admits any user.
 
@@ -2827,23 +2844,25 @@ Admits only users whose email address is listed. Empty admits any user.
 
     ```yaml
     oidc:
-      allowed_users:
+      allowed_emails:
         - alice@example.com
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_OIDC_ALLOWED_USERS='["alice@example.com"]'
+    export HEADSCALE_OIDC_ALLOWED_EMAILS='["alice@example.com"]'
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.oidc.allowed_users = [
+    services.headscale.settings.oidc.allowed_emails = [
       "alice@example.com"
     ];
     ```
+
+Replaces `oidc.allowed_users` ([removed](#oidc.allowed_users)).
 
 ### `oidc.allowed_groups` { #oidc.allowed_groups data-toc-label="allowed_groups" }
 
@@ -2875,32 +2894,34 @@ Admits only members of at least one listed group, from the provider's `groups` c
     ];
     ```
 
-### `oidc.email_verified_required` { #oidc.email_verified_required data-toc-label="email_verified_required" }
+### `oidc.require_verified_email` { #oidc.require_verified_email data-toc-label="require_verified_email" }
 
 - **Type:** [boolean](#type-boolean)
 - **Default:** `true`
-- **Env:** `HEADSCALE_OIDC_EMAIL_VERIFIED_REQUIRED`
+- **Env:** `HEADSCALE_OIDC_REQUIRE_VERIFIED_EMAIL`
 
-Trusts an email only when the provider marks it verified: an unverified one fails [`oidc.allowed_domains`](#oidc.allowed_domains) and [`oidc.allowed_users`](#oidc.allowed_users) and is not copied to the user. Turn it off for a provider that does not send `email_verified`.
+Trusts an email only when the provider marks it verified: an unverified one fails [`oidc.allowed_domains`](#oidc.allowed_domains) and [`oidc.allowed_emails`](#oidc.allowed_emails) and is not copied to the user. Turn it off for a provider that does not send `email_verified`.
 
 === "YAML"
 
     ```yaml
     oidc:
-      email_verified_required: false
+      require_verified_email: false
     ```
 
 === "Environment"
 
     ```shell
-    export HEADSCALE_OIDC_EMAIL_VERIFIED_REQUIRED=false
+    export HEADSCALE_OIDC_REQUIRE_VERIFIED_EMAIL=false
     ```
 
 === "NixOS"
 
     ```nix
-    services.headscale.settings.oidc.email_verified_required = false;
+    services.headscale.settings.oidc.require_verified_email = false;
     ```
+
+Replaces `oidc.email_verified_required` ([removed](#oidc.email_verified_required)).
 
 ### `oidc.use_expiry_from_token` { #oidc.use_expiry_from_token data-toc-label="use_expiry_from_token" }
 
@@ -3088,6 +3109,7 @@ The tailnet-wide default for client auto-updates.
     ```yaml
     auto_update:
       enabled: false
+      check_client_versions: true
     ```
 
 ### `auto_update.enabled` { #auto_update.enabled data-toc-label="enabled" }
@@ -3115,6 +3137,33 @@ Makes auto-update the default for clients that have not chosen locally. Clients 
 
     ```nix
     services.headscale.settings.auto_update.enabled = true;
+    ```
+
+### `auto_update.check_client_versions` { #auto_update.check_client_versions data-toc-label="check_client_versions" }
+
+- **Type:** [boolean](#type-boolean)
+- **Default:** `true`
+- **Env:** `HEADSCALE_AUTO_UPDATE_CHECK_CLIENT_VERSIONS`
+
+Reads the newest stable Tailscale client from https://pkgs.tailscale.com/stable/?mode=json at start and every six hours, for the `updateAvailable` of a node in the API. Set it to false for a server that must not call out, or that cannot reach the internet; `updateAvailable` is then always false. [`check_updates`](#check_updates) is about Headscale's own version and does not change it.
+
+=== "YAML"
+
+    ```yaml
+    auto_update:
+      check_client_versions: false
+    ```
+
+=== "Environment"
+
+    ```shell
+    export HEADSCALE_AUTO_UPDATE_CHECK_CLIENT_VERSIONS=false
+    ```
+
+=== "NixOS"
+
+    ```nix
+    services.headscale.settings.auto_update.check_client_versions = false;
     ```
 
 ## `tailsql` { #tailsql data-toc-label="tailsql" }
@@ -3279,6 +3328,61 @@ Skips TLS certificate verification of [`cli.address`](#cli.address).
 
     ```shell
     export HEADSCALE_CLI_INSECURE=true
+    ```
+
+## `api` { #api data-toc-label="api" }
+
+Covers the HTTP APIs the server answers. See [API](api.md).
+
+??? example "All `api` keys and defaults"
+
+    ```yaml
+    api:
+      cors:
+        allowed_origins: []
+    ```
+
+### `api.cors` { #api.cors data-toc-label="cors" }
+
+Which web pages in a browser may call the API.
+
+??? example "All `api.cors` keys and defaults"
+
+    ```yaml
+    api:
+      cors:
+        allowed_origins: []
+    ```
+
+#### `api.cors.allowed_origins` { #api.cors.allowed_origins data-toc-label="allowed_origins" }
+
+- **Type:** [list of strings](#type-list)
+- **Default:** `[]`
+- **Env:** `HEADSCALE_API_CORS_ALLOWED_ORIGINS` ([space-separated or JSON array](#env))
+
+The origins, `scheme://host[:port]`, whose pages may call `/api/headscale/v0` and `/api/v2` from a browser. Empty sends no CORS headers. `*` is not accepted: this is an admin API. `/api/v1` never sends CORS headers.
+
+=== "YAML"
+
+    ```yaml
+    api:
+      cors:
+        allowed_origins:
+          - https://admin.example.com
+    ```
+
+=== "Environment"
+
+    ```shell
+    export HEADSCALE_API_CORS_ALLOWED_ORIGINS='["https://admin.example.com"]'
+    ```
+
+=== "NixOS"
+
+    ```nix
+    services.headscale.settings.api.cors.allowed_origins = [
+      "https://admin.example.com"
+    ];
     ```
 
 ## `tuning` { #tuning data-toc-label="tuning" }
@@ -3492,60 +3596,69 @@ The longest a partial batch of node changes waits before the rebuild; must be po
 Keys headscale no longer reads. One in the configuration file stops headscale with an error and a variable for
 one logs a warning, each saying what to do instead, as the table does.
 
-| Key                                                                                           | Removed in | What to do                                                                                                                                                                                                                                     |
-| --------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span id="acl_policy_path"></span>`acl_policy_path`                                           | 0.30       | use [`policy.path`](#policy.path)                                                                                                                                                                                                              |
-| <span id="acme_email"></span>`acme_email`                                                     | 0.30       | use [`tls.acme.email`](#tls.acme.email)                                                                                                                                                                                                        |
-| <span id="acme_url"></span>`acme_url`                                                         | 0.30       | use [`tls.acme.url`](#tls.acme.url)                                                                                                                                                                                                            |
-| <span id="changes_check_interval"></span>`changes_check_interval`                             | 0.30       | remove `changes_check_interval`; see the CHANGELOG for context                                                                                                                                                                                 |
-| <span id="database.gorm.prepare_stmt"></span>`database.gorm.prepare_stmt`                     | 0.30       | remove `database.gorm.prepare_stmt`; see the CHANGELOG for context                                                                                                                                                                             |
-| <span id="database.postgres.password_file"></span>`database.postgres.password_file`           | 0.30       | use [`database.postgres.pass`](#database.postgres.pass): `file:<path>`                                                                                                                                                                         |
-| <span id="db_host"></span>`db_host`                                                           | 0.30       | use [`database.postgres.host`](#database.postgres.host)                                                                                                                                                                                        |
-| <span id="db_name"></span>`db_name`                                                           | 0.30       | use [`database.postgres.name`](#database.postgres.name)                                                                                                                                                                                        |
-| <span id="db_pass"></span>`db_pass`                                                           | 0.30       | use [`database.postgres.pass`](#database.postgres.pass)                                                                                                                                                                                        |
-| <span id="db_password_file"></span>`db_password_file`                                         | 0.30       | use [`database.postgres.pass`](#database.postgres.pass): `file:<path>`                                                                                                                                                                         |
-| <span id="db_path"></span>`db_path`                                                           | 0.30       | use [`database.sqlite.path`](#database.sqlite.path)                                                                                                                                                                                            |
-| <span id="db_port"></span>`db_port`                                                           | 0.30       | use [`database.postgres.port`](#database.postgres.port)                                                                                                                                                                                        |
-| <span id="db_ssl"></span>`db_ssl`                                                             | 0.30       | use [`database.postgres.ssl`](#database.postgres.ssl)                                                                                                                                                                                          |
-| <span id="db_type"></span>`db_type`                                                           | 0.30       | use [`database.type`](#database.type)                                                                                                                                                                                                          |
-| <span id="db_user"></span>`db_user`                                                           | 0.30       | use [`database.postgres.user`](#database.postgres.user)                                                                                                                                                                                        |
-| <span id="derp.server.stun.enabled"></span>`derp.server.stun.enabled`                         | 0.30       | remove it: headscale never read it; the embedded DERP server always serves STUN on [`derp.server.stun_listen_addr`](#derp.server.stun_listen_addr)                                                                                             |
-| <span id="derp_map_path"></span>`derp_map_path`                                               | 0.30       | use [`derp.paths`](#derp.paths)                                                                                                                                                                                                                |
-| <span id="dns.challenge.provider.setting_path"></span>`dns.challenge.provider.<setting>_path` | 0.30       | use [`dns.challenge.provider.<setting>`](#dns.challenge.provider): `file:<path>`                                                                                                                                                               |
-| <span id="dns.split"></span>`dns.split`                                                       | 0.30       | use [`dns.nameservers.split`](#dns.nameservers.split)                                                                                                                                                                                          |
-| <span id="dns.use_username_in_magic_dns"></span>`dns.use_username_in_magic_dns`               | 0.24       | remove `dns.use_username_in_magic_dns`; see the CHANGELOG for context                                                                                                                                                                          |
-| <span id="dns_config"></span>`dns_config`                                                     | 0.30       | move every `dns_config.*` key to dns (nameservers to [`dns.nameservers.global`](#dns.nameservers.global), restricted_nameservers to [`dns.nameservers.split`](#dns.nameservers.split), domains to [`dns.search_domains`](#dns.search_domains)) |
-| <span id="dns_config.base_domain"></span>`dns_config.base_domain`                             | 0.30       | use [`dns.base_domain`](#dns.base_domain)                                                                                                                                                                                                      |
-| <span id="dns_config.domains"></span>`dns_config.domains`                                     | 0.30       | use [`dns.search_domains`](#dns.search_domains)                                                                                                                                                                                                |
-| <span id="dns_config.extra_records"></span>`dns_config.extra_records`                         | 0.30       | use [`dns.extra_records`](#dns.extra_records)                                                                                                                                                                                                  |
-| <span id="dns_config.magic_dns"></span>`dns_config.magic_dns`                                 | 0.30       | use [`dns.magic_dns`](#dns.magic_dns)                                                                                                                                                                                                          |
-| <span id="dns_config.nameservers"></span>`dns_config.nameservers`                             | 0.30       | use [`dns.nameservers.global`](#dns.nameservers.global)                                                                                                                                                                                        |
-| <span id="dns_config.override_local_dns"></span>`dns_config.override_local_dns`               | 0.30       | use [`dns.override_local_dns`](#dns.override_local_dns)                                                                                                                                                                                        |
-| <span id="dns_config.restricted_nameservers"></span>`dns_config.restricted_nameservers`       | 0.30       | use [`dns.nameservers.split`](#dns.nameservers.split)                                                                                                                                                                                          |
-| <span id="dns_config.use_username_in_magic_dns"></span>`dns_config.use_username_in_magic_dns` | 0.24       | remove `dns_config.use_username_in_magic_dns`; see the CHANGELOG for context                                                                                                                                                                   |
-| <span id="ephemeral_node_inactivity_timeout"></span>`ephemeral_node_inactivity_timeout`       | 0.30       | use [`node.ephemeral.inactivity_timeout`](#node.ephemeral.inactivity_timeout)                                                                                                                                                                  |
-| <span id="grpc_allow_insecure"></span>`grpc_allow_insecure`                                   | 0.30       | remove `grpc_allow_insecure`; see the CHANGELOG for context                                                                                                                                                                                    |
-| <span id="grpc_listen_addr"></span>`grpc_listen_addr`                                         | 0.30       | remove `grpc_listen_addr`; see the CHANGELOG for context                                                                                                                                                                                       |
-| <span id="ip_prefixes"></span>`ip_prefixes`                                                   | 0.23       | use [`prefixes.v4`](#prefixes.v4) and [`prefixes.v6`](#prefixes.v6)                                                                                                                                                                            |
-| <span id="json_logs"></span>`json_logs`                                                       | 0.30       | use [`log.format`](#log.format): `json`                                                                                                                                                                                                        |
-| <span id="log_level"></span>`log_level`                                                       | 0.17       | use [`log.level`](#log.level)                                                                                                                                                                                                                  |
-| <span id="metrics_enabled"></span>`metrics_enabled`                                           | 0.30       | remove `metrics_enabled`; see the CHANGELOG for context                                                                                                                                                                                        |
-| <span id="node_update_check_interval"></span>`node_update_check_interval`                     | 0.30       | remove `node_update_check_interval`; see the CHANGELOG for context                                                                                                                                                                             |
-| <span id="noise_private_key_path"></span>`noise_private_key_path`                             | 0.30       | use [`noise.private_key_path`](#noise.private_key_path)                                                                                                                                                                                        |
-| <span id="oidc.client_secret_path"></span>`oidc.client_secret_path`                           | 0.30       | use [`oidc.client_secret`](#oidc.client_secret): `file:<path>`                                                                                                                                                                                 |
-| <span id="oidc.domain_map"></span>`oidc.domain_map`                                           | 0.13       | remove `oidc.domain_map`; see the CHANGELOG for context                                                                                                                                                                                        |
-| <span id="oidc.expiry"></span>`oidc.expiry`                                                   | 0.29       | use [`node.expiry`](#node.expiry)                                                                                                                                                                                                              |
-| <span id="oidc.map_legacy_users"></span>`oidc.map_legacy_users`                               | 0.26       | remove `oidc.map_legacy_users`; see the CHANGELOG for context                                                                                                                                                                                  |
-| <span id="oidc.namespace"></span>`oidc.namespace`                                             | 0.30       | remove `oidc.namespace`; see the CHANGELOG for context                                                                                                                                                                                         |
-| <span id="oidc.strip_email_domain"></span>`oidc.strip_email_domain`                           | 0.26       | remove `oidc.strip_email_domain`; see the CHANGELOG for context                                                                                                                                                                                |
-| <span id="oidc.user"></span>`oidc.user`                                                       | 0.30       | remove `oidc.user`; see the CHANGELOG for context                                                                                                                                                                                              |
-| <span id="private_key_path"></span>`private_key_path`                                         | 0.23       | use [`noise.private_key_path`](#noise.private_key_path)                                                                                                                                                                                        |
-| <span id="randomize_client_port"></span>`randomize_client_port`                               | 0.29       | set "randomizeClientPort": true at the top level of the policy file, or grant the cap per node via a "nodeAttrs" entry                                                                                                                         |
-| <span id="tls_cert_path"></span>`tls_cert_path`                                               | 0.30       | use [`tls.cert_path`](#tls.cert_path)                                                                                                                                                                                                          |
-| <span id="tls_client_auth_mode"></span>`tls_client_auth_mode`                                 | 0.30       | remove `tls_client_auth_mode`; see the CHANGELOG for context                                                                                                                                                                                   |
-| <span id="tls_key_path"></span>`tls_key_path`                                                 | 0.30       | use [`tls.key_path`](#tls.key_path)                                                                                                                                                                                                            |
-| <span id="tls_letsencrypt_cache_dir"></span>`tls_letsencrypt_cache_dir`                       | 0.30       | use [`tls.acme.cache_dir`](#tls.acme.cache_dir)                                                                                                                                                                                                |
-| <span id="tls_letsencrypt_challenge_type"></span>`tls_letsencrypt_challenge_type`             | 0.30       | use [`tls.acme.challenge_type`](#tls.acme.challenge_type)                                                                                                                                                                                      |
-| <span id="tls_letsencrypt_hostname"></span>`tls_letsencrypt_hostname`                         | 0.30       | use [`tls.acme.hostname`](#tls.acme.hostname)                                                                                                                                                                                                  |
-| <span id="tls_letsencrypt_listen"></span>`tls_letsencrypt_listen`                             | 0.30       | use [`tls.acme.http_listen`](#tls.acme.http_listen)                                                                                                                                                                                            |
-| <span id="tuning.notifier_send_timeout"></span>`tuning.notifier_send_timeout`                 | 0.30       | remove it: it had no effect                                                                                                                                                                                                                    |
+| Key                                                                                                                       | Removed in | What to do                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="acl_policy_path"></span>`acl_policy_path`                                                                       | 0.30       | use [`policy.path`](#policy.path)                                                                                                                                                                                                              |
+| <span id="acme_email"></span>`acme_email`                                                                                 | 0.30       | use [`tls.acme.email`](#tls.acme.email)                                                                                                                                                                                                        |
+| <span id="acme_url"></span>`acme_url`                                                                                     | 0.30       | use [`tls.acme.url`](#tls.acme.url)                                                                                                                                                                                                            |
+| <span id="changes_check_interval"></span>`changes_check_interval`                                                         | 0.30       | remove `changes_check_interval`; see the CHANGELOG for context                                                                                                                                                                                 |
+| <span id="database.gorm.prepare_stmt"></span>`database.gorm.prepare_stmt`                                                 | 0.30       | remove `database.gorm.prepare_stmt`; see the CHANGELOG for context                                                                                                                                                                             |
+| <span id="database.postgres.password_file"></span>`database.postgres.password_file`                                       | 0.30       | use [`database.postgres.pass`](#database.postgres.pass): `file:<path>`                                                                                                                                                                         |
+| <span id="db_host"></span>`db_host`                                                                                       | 0.30       | use [`database.postgres.host`](#database.postgres.host)                                                                                                                                                                                        |
+| <span id="db_name"></span>`db_name`                                                                                       | 0.30       | use [`database.postgres.name`](#database.postgres.name)                                                                                                                                                                                        |
+| <span id="db_pass"></span>`db_pass`                                                                                       | 0.30       | use [`database.postgres.pass`](#database.postgres.pass)                                                                                                                                                                                        |
+| <span id="db_password_file"></span>`db_password_file`                                                                     | 0.30       | use [`database.postgres.pass`](#database.postgres.pass): `file:<path>`                                                                                                                                                                         |
+| <span id="db_path"></span>`db_path`                                                                                       | 0.30       | use [`database.sqlite.path`](#database.sqlite.path)                                                                                                                                                                                            |
+| <span id="db_port"></span>`db_port`                                                                                       | 0.30       | use [`database.postgres.port`](#database.postgres.port)                                                                                                                                                                                        |
+| <span id="db_ssl"></span>`db_ssl`                                                                                         | 0.30       | use [`database.postgres.ssl`](#database.postgres.ssl)                                                                                                                                                                                          |
+| <span id="db_type"></span>`db_type`                                                                                       | 0.30       | use [`database.type`](#database.type)                                                                                                                                                                                                          |
+| <span id="db_user"></span>`db_user`                                                                                       | 0.30       | use [`database.postgres.user`](#database.postgres.user)                                                                                                                                                                                        |
+| <span id="derp.auto_update_enabled"></span>`derp.auto_update_enabled`                                                     | 0.30       | remove it: [`derp.refresh_interval`](#derp.refresh_interval) reloads the DERP map, and 0 turns that off                                                                                                                                        |
+| <span id="derp.server.automatically_add_embedded_derp_region"></span>`derp.server.automatically_add_embedded_derp_region` | 0.30       | use [`derp.server.add_region_to_map`](#derp.server.add_region_to_map)                                                                                                                                                                          |
+| <span id="derp.server.stun.enabled"></span>`derp.server.stun.enabled`                                                     | 0.30       | remove it: headscale never read it; the embedded DERP server always serves STUN on [`derp.server.stun_listen_addr`](#derp.server.stun_listen_addr)                                                                                             |
+| <span id="derp.update_frequency"></span>`derp.update_frequency`                                                           | 0.30       | use [`derp.refresh_interval`](#derp.refresh_interval)                                                                                                                                                                                          |
+| <span id="derp_map_path"></span>`derp_map_path`                                                                           | 0.30       | use [`derp.paths`](#derp.paths)                                                                                                                                                                                                                |
+| <span id="disable_check_updates"></span>`disable_check_updates`                                                           | 0.30       | use check_updates, with the opposite value                                                                                                                                                                                                     |
+| <span id="dns.challenge.provider.setting_path"></span>`dns.challenge.provider.<setting>_path`                             | 0.30       | use [`dns.challenge.provider.<setting>`](#dns.challenge.provider): `file:<path>`                                                                                                                                                               |
+| <span id="dns.split"></span>`dns.split`                                                                                   | 0.30       | use [`dns.nameservers.split`](#dns.nameservers.split)                                                                                                                                                                                          |
+| <span id="dns.use_username_in_magic_dns"></span>`dns.use_username_in_magic_dns`                                           | 0.24       | remove `dns.use_username_in_magic_dns`; see the CHANGELOG for context                                                                                                                                                                          |
+| <span id="dns_config"></span>`dns_config`                                                                                 | 0.30       | move every `dns_config.*` key to dns (nameservers to [`dns.nameservers.global`](#dns.nameservers.global), restricted_nameservers to [`dns.nameservers.split`](#dns.nameservers.split), domains to [`dns.search_domains`](#dns.search_domains)) |
+| <span id="dns_config.base_domain"></span>`dns_config.base_domain`                                                         | 0.30       | use [`dns.base_domain`](#dns.base_domain)                                                                                                                                                                                                      |
+| <span id="dns_config.domains"></span>`dns_config.domains`                                                                 | 0.30       | use [`dns.search_domains`](#dns.search_domains)                                                                                                                                                                                                |
+| <span id="dns_config.extra_records"></span>`dns_config.extra_records`                                                     | 0.30       | use [`dns.extra_records`](#dns.extra_records)                                                                                                                                                                                                  |
+| <span id="dns_config.magic_dns"></span>`dns_config.magic_dns`                                                             | 0.30       | use [`dns.magic_dns`](#dns.magic_dns)                                                                                                                                                                                                          |
+| <span id="dns_config.nameservers"></span>`dns_config.nameservers`                                                         | 0.30       | use [`dns.nameservers.global`](#dns.nameservers.global)                                                                                                                                                                                        |
+| <span id="dns_config.override_local_dns"></span>`dns_config.override_local_dns`                                           | 0.30       | use [`dns.override_local_dns`](#dns.override_local_dns)                                                                                                                                                                                        |
+| <span id="dns_config.restricted_nameservers"></span>`dns_config.restricted_nameservers`                                   | 0.30       | use [`dns.nameservers.split`](#dns.nameservers.split)                                                                                                                                                                                          |
+| <span id="dns_config.use_username_in_magic_dns"></span>`dns_config.use_username_in_magic_dns`                             | 0.24       | remove `dns_config.use_username_in_magic_dns`; see the CHANGELOG for context                                                                                                                                                                   |
+| <span id="ephemeral_node_inactivity_timeout"></span>`ephemeral_node_inactivity_timeout`                                   | 0.30       | use [`node.ephemeral.inactivity_timeout`](#node.ephemeral.inactivity_timeout)                                                                                                                                                                  |
+| <span id="grpc_allow_insecure"></span>`grpc_allow_insecure`                                                               | 0.30       | remove `grpc_allow_insecure`; see the CHANGELOG for context                                                                                                                                                                                    |
+| <span id="grpc_listen_addr"></span>`grpc_listen_addr`                                                                     | 0.30       | remove `grpc_listen_addr`; see the CHANGELOG for context                                                                                                                                                                                       |
+| <span id="ip_prefixes"></span>`ip_prefixes`                                                                               | 0.23       | use [`prefixes.v4`](#prefixes.v4) and [`prefixes.v6`](#prefixes.v6)                                                                                                                                                                            |
+| <span id="json_logs"></span>`json_logs`                                                                                   | 0.30       | use [`log.format`](#log.format): `json`                                                                                                                                                                                                        |
+| <span id="log_level"></span>`log_level`                                                                                   | 0.17       | use [`log.level`](#log.level)                                                                                                                                                                                                                  |
+| <span id="metrics_enabled"></span>`metrics_enabled`                                                                       | 0.30       | remove `metrics_enabled`; see the CHANGELOG for context                                                                                                                                                                                        |
+| <span id="node_update_check_interval"></span>`node_update_check_interval`                                                 | 0.30       | remove `node_update_check_interval`; see the CHANGELOG for context                                                                                                                                                                             |
+| <span id="noise_private_key_path"></span>`noise_private_key_path`                                                         | 0.30       | use [`noise.private_key_path`](#noise.private_key_path)                                                                                                                                                                                        |
+| <span id="oidc.allowed_users"></span>`oidc.allowed_users`                                                                 | 0.30       | use [`oidc.allowed_emails`](#oidc.allowed_emails)                                                                                                                                                                                              |
+| <span id="oidc.client_secret_path"></span>`oidc.client_secret_path`                                                       | 0.30       | use [`oidc.client_secret`](#oidc.client_secret): `file:<path>`                                                                                                                                                                                 |
+| <span id="oidc.domain_map"></span>`oidc.domain_map`                                                                       | 0.13       | remove `oidc.domain_map`; see the CHANGELOG for context                                                                                                                                                                                        |
+| <span id="oidc.email_verified_required"></span>`oidc.email_verified_required`                                             | 0.30       | use [`oidc.require_verified_email`](#oidc.require_verified_email)                                                                                                                                                                              |
+| <span id="oidc.expiry"></span>`oidc.expiry`                                                                               | 0.29       | use [`node.expiry`](#node.expiry)                                                                                                                                                                                                              |
+| <span id="oidc.map_legacy_users"></span>`oidc.map_legacy_users`                                                           | 0.26       | remove `oidc.map_legacy_users`; see the CHANGELOG for context                                                                                                                                                                                  |
+| <span id="oidc.namespace"></span>`oidc.namespace`                                                                         | 0.30       | remove `oidc.namespace`; see the CHANGELOG for context                                                                                                                                                                                         |
+| <span id="oidc.only_start_if_oidc_is_available"></span>`oidc.only_start_if_oidc_is_available`                             | 0.30       | use [`oidc.require_provider_at_startup`](#oidc.require_provider_at_startup)                                                                                                                                                                    |
+| <span id="oidc.strip_email_domain"></span>`oidc.strip_email_domain`                                                       | 0.26       | remove `oidc.strip_email_domain`; see the CHANGELOG for context                                                                                                                                                                                |
+| <span id="oidc.user"></span>`oidc.user`                                                                                   | 0.30       | remove `oidc.user`; see the CHANGELOG for context                                                                                                                                                                                              |
+| <span id="preauth_keys"></span>`preauth_keys`                                                                             | 0.30       | move preauth_keys.revoked_retention to [`credentials.revoked_retention`](#credentials.revoked_retention)                                                                                                                                       |
+| <span id="preauth_keys.revoked_retention"></span>`preauth_keys.revoked_retention`                                         | 0.30       | use [`credentials.revoked_retention`](#credentials.revoked_retention)                                                                                                                                                                          |
+| <span id="private_key_path"></span>`private_key_path`                                                                     | 0.23       | use [`noise.private_key_path`](#noise.private_key_path)                                                                                                                                                                                        |
+| <span id="randomize_client_port"></span>`randomize_client_port`                                                           | 0.29       | set "randomizeClientPort": true at the top level of the policy file, or grant the cap per node via a "nodeAttrs" entry                                                                                                                         |
+| <span id="tls_cert_path"></span>`tls_cert_path`                                                                           | 0.30       | use [`tls.cert_path`](#tls.cert_path)                                                                                                                                                                                                          |
+| <span id="tls_client_auth_mode"></span>`tls_client_auth_mode`                                                             | 0.30       | remove `tls_client_auth_mode`; see the CHANGELOG for context                                                                                                                                                                                   |
+| <span id="tls_key_path"></span>`tls_key_path`                                                                             | 0.30       | use [`tls.key_path`](#tls.key_path)                                                                                                                                                                                                            |
+| <span id="tls_letsencrypt_cache_dir"></span>`tls_letsencrypt_cache_dir`                                                   | 0.30       | use [`tls.acme.cache_dir`](#tls.acme.cache_dir)                                                                                                                                                                                                |
+| <span id="tls_letsencrypt_challenge_type"></span>`tls_letsencrypt_challenge_type`                                         | 0.30       | use [`tls.acme.challenge_type`](#tls.acme.challenge_type)                                                                                                                                                                                      |
+| <span id="tls_letsencrypt_hostname"></span>`tls_letsencrypt_hostname`                                                     | 0.30       | use [`tls.acme.hostname`](#tls.acme.hostname)                                                                                                                                                                                                  |
+| <span id="tls_letsencrypt_listen"></span>`tls_letsencrypt_listen`                                                         | 0.30       | use [`tls.acme.http_listen_addr`](#tls.acme.http_listen_addr)                                                                                                                                                                                  |
+| <span id="tuning.notifier_send_timeout"></span>`tuning.notifier_send_timeout`                                             | 0.30       | remove it: it had no effect                                                                                                                                                                                                                    |

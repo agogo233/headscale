@@ -8,8 +8,8 @@ Tailscale ecosystem that cannot talk to Headscale today works: the
 
 It is **not** a port of the whole Tailscale API. Ported endpoints are added one
 at a time, only as we need them; a headscale-native v2 endpoint may use
-headscale's own conventions. The headscale-native admin API stays at `/api/v1`
-(`hscontrol/api/v1`). This guide is for the endpoints **ported from Tailscale**.
+headscale's own conventions. The headscale-native admin API is API v0, at
+`/api/headscale/v0` (`hscontrol/api/headscale/v0`). This guide is for the endpoints **ported from Tailscale**.
 
 [Terraform/OpenTofu provider]: https://registry.terraform.io/providers/tailscale/tailscale/latest
 [tscli]: https://github.com/jaxxstorm/tscli
@@ -103,8 +103,14 @@ reason and the recording (`hscontrol/testdata/tailscale_api/probe-*`).
 - `POST /device/{id}/tags` with `[]` or `null` is 200 and changes nothing;
   Tailscale answers 400. Terraform's destroy sends it.
   `TestAPIv2DeviceTagsEmptyIsNoChange`.
-- `POST /device/{id}/authorized` with `false` is 400: Headscale has no device
-  approval (#2176). `TestAPIv2DeviceDeauthorizeRefused`.
+- `PATCH /tailnet/-/settings` is 501 for every change, `devicesApprovalOn`
+  too: device approval is set in the configuration (`node.device_approval`)
+  and `GET` reports it. A body that changes nothing is 200, so a Terraform
+  configuration that mirrors the server applies.
+  `TestAPIv2SettingsPatchUnsupported`.
+- A forced reauthentication with a pre-approved key publishes the peer update
+  immediately. In the SaaS credential capture, the observer picked up the
+  peers only after reconnecting.
 - `POST /device/{id}/routes` with one exit prefix approves and reports both.
   `TestAPIv2DeviceOneExitPrefix`.
 - A key description over 50 characters is refused (422); Tailscale truncates it to 50. Tailscale refuses characters such as `.` `:` `@`; Headscale accepts all.
@@ -129,8 +135,7 @@ pre-auth keys.
    test._
 
 3. **Map to Headscale.** Write the field ↔ field ↔ `state` call mapping. Record
-   gaps and the decision for each (e.g. Tailscale `preauthorized` has no
-   Headscale equivalent: accepted, ignored, echoed back). _Acceptance: every
+   gaps and the decision for each. _Acceptance: every
    request field is consumed or deliberately ignored; every response field has a
    source._
 
@@ -153,11 +158,8 @@ compat`; declare its `Errors`; enforce the tailnet and scope. Map state
    nix dev shell; a missing binary fails the test. _Acceptance: `nix develop -c
 go test ./hscontrol/servertest/ -run TestAPIv2` is green._
 
-7. **Update the CLI** only if the v2 operation fully replaces a v1 one. Tailscale
+7. **Leave the CLI alone.** It speaks `/api/headscale/v0`, not v2. Tailscale
    has no separate key-expire verb (its `DELETE` _is_ the revoke), so v2 maps
    `DELETE` to a soft revoke: the key stays retrievable with `invalid: true`
-   until the collector reaps it (`preauth_keys.revoked_retention`; keys still
-   backing a node are kept), the
-   equivalent of v1 `preauthkeys expire`. `headscale preauthkeys` still stays on
-   v1 for now (it is the cross-user admin surface), but the verb gap that
-   previously blocked migration is closed.
+   until the collector reaps it (`credentials.revoked_retention`; keys still
+   backing a node are kept), as v0 and `headscale auth keys delete` do.

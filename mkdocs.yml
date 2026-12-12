@@ -192,6 +192,7 @@ nav:
       - DNS: ref/dns.md
       - DERP: ref/derp.md
       - API: ref/api.md
+      - Command line: ref/cli.md
       - Tags: ref/tags.md
       - Debug: ref/debug.md
       - Integration:

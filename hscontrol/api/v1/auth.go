@@ -1,3 +1,5 @@
+// TODO(0.33): remove with /api/v1.
+
 package apiv1
 
 import (
@@ -7,6 +9,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/juanfont/headscale/hscontrol/db"
+	"github.com/juanfont/headscale/hscontrol/state"
 	"github.com/juanfont/headscale/hscontrol/types"
 	"github.com/juanfont/headscale/hscontrol/util"
 )
@@ -14,10 +18,6 @@ import (
 func init() {
 	registrations = append(registrations, registerAuth)
 }
-
-// errAuthRejected is the verdict handed to the waiting registration flow when
-// an auth session is rejected.
-var errAuthRejected = errors.New("auth request rejected")
 
 // AuthRegisterRequestBody is the v1.AuthRegisterRequest body.
 type AuthRegisterRequestBody struct {
@@ -106,8 +106,10 @@ func registerAuth(api huma.API, b Backend) {
 			return nil, err
 		}
 
-		node, nodeChange, err := b.State.HandleNodeFromAuthPath(
+		node, _, nodeChange, err := b.State.HandleNodeFromAuthPathBy(
+			ctx,
 			registrationID,
+			nil,
 			types.UserID(user.ID),
 			nil,
 			util.RegisterMethodCLI,
@@ -132,18 +134,10 @@ func registerAuth(api huma.API, b Backend) {
 		Tags:        []string{"Auth"},
 		Security:    bearerAuth,
 	}, func(ctx context.Context, in *authApproveInput) (*authApproveOutput, error) {
-		authReq, err := pendingAuthRequest(b, in.Body.AuthID)
+		err := answerAuthRequest(ctx, b, in.Body.AuthID, true)
 		if err != nil {
 			return nil, err
 		}
-
-		// A registration is approved by auth register, which makes its node;
-		// an empty verdict would tell the client to start over.
-		if !authReq.IsSSHCheck() {
-			return nil, huma.Error400BadRequest("auth_id " + in.Body.AuthID + " is not an SSH check; register a node with auth register")
-		}
-
-		authReq.FinishAuth(types.AuthVerdict{})
 
 		return &authApproveOutput{}, nil
 	})
@@ -156,14 +150,10 @@ func registerAuth(api huma.API, b Backend) {
 		Tags:        []string{"Auth"},
 		Security:    bearerAuth,
 	}, func(ctx context.Context, in *authRejectInput) (*authRejectOutput, error) {
-		authReq, err := pendingAuthRequest(b, in.Body.AuthID)
+		err := answerAuthRequest(ctx, b, in.Body.AuthID, false)
 		if err != nil {
 			return nil, err
 		}
-
-		authReq.FinishAuth(types.AuthVerdict{
-			Err: errAuthRejected,
-		})
 
 		return &authRejectOutput{}, nil
 	})
@@ -202,7 +192,7 @@ func pendingAuthRequestFromEntry(
 	reg := entry.Request.RegistrationData()
 
 	item := PendingAuthRequest{
-		AuthID:    entry.ID.String(),
+		AuthID:    entry.ID.Raw(),
 		Hostname:  reg.Hostname,
 		CreatedAt: entry.Request.CreatedAt(),
 	}
@@ -233,18 +223,24 @@ func pendingAuthRequestFromEntry(
 	return item
 }
 
-// pendingAuthRequest looks up the pending session for auth_id. Malformed
-// auth_id is 400, unknown is 404.
-func pendingAuthRequest(b Backend, rawID string) (*types.AuthRequest, error) {
+// answerAuthRequest approves or rejects the pending session for auth_id.
+// Malformed auth_id is 400, and so is approving a registration: auth
+// register makes its node, an empty verdict would tell the client to start
+// over. Unknown, timed out or answered already is 404.
+func answerAuthRequest(ctx context.Context, b Backend, rawID string, approve bool) error {
 	authID, err := types.AuthIDFromString(rawID)
 	if err != nil {
-		return nil, huma.Error400BadRequest("invalid auth_id", err)
+		return huma.Error400BadRequest("invalid auth_id", err)
 	}
 
-	authReq, ok := b.State.GetAuthCacheEntry(authID)
-	if !ok {
-		return nil, huma.Error404NotFound("no pending auth session for auth_id " + authID.String())
+	err = b.State.AnswerAuthRequest(ctx, authID, nil, approve)
+	if errors.Is(err, db.ErrNodeNotFoundRegistrationCache) {
+		return huma.Error404NotFound("no pending auth session for auth_id")
 	}
 
-	return authReq, nil
+	if errors.Is(err, state.ErrAuthRequestKind) {
+		return huma.Error400BadRequest("auth_id is not an SSH check; register a node with auth register")
+	}
+
+	return err
 }

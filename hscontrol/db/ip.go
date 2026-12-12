@@ -337,6 +337,8 @@ func IsTailscaleReservedIP(ip netip.Addr) bool {
 // it will be added.
 // If a prefix type has been removed (IPv4 or IPv6), it
 // will remove the IPs in that family from the node.
+//
+// TODO(0.33): remove with /api/v1, the only caller of State.BackfillNodeIPs.
 func (db *HSDatabase) BackfillNodeIPs(i *IPAllocator) ([]string, error) {
 	var (
 		err error
@@ -416,6 +418,39 @@ func (db *HSDatabase) BackfillNodeIPs(i *IPAllocator) ([]string, error) {
 	return ret, err
 }
 
+// InUse reports whether ip is handed out: held by a node or reserved by an
+// allocation that has not reached the NodeStore yet.
+func (i *IPAllocator) InUse(ip netip.Addr) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+
+	set, err := i.usedIPs.IPSet()
+
+	return err == nil && set.Contains(ip)
+}
+
+// ReserveIfFree marks ip as used and reports whether it was free, in one
+// step: a check followed by a separate [IPAllocator.Reserve] leaves a window
+// for a concurrent allocation to take the address.
+func (i *IPAllocator) ReserveIfFree(ip netip.Addr) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+
+	set, err := i.usedIPs.IPSet()
+	if err != nil || set.Contains(ip) {
+		return false
+	}
+
+	i.usedIPs.Add(ip)
+
+	return true
+}
+
+// InUseForTesting reports whether ip is handed out.
+func (i *IPAllocator) InUseForTesting(ip netip.Addr) bool {
+	return i.InUse(ip)
+}
+
 func (i *IPAllocator) FreeIPs(ips []netip.Addr) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -426,9 +461,8 @@ func (i *IPAllocator) FreeIPs(ips []netip.Addr) {
 }
 
 // Reserve marks ip as used so future allocations skip it. It is a no-op when
-// the address is already marked. Addresses set manually through
-// [State.SetNodeIPv4] are reserved this way so the allocator does not hand
-// them to a newly registered node before the next restart.
+// the address is already marked. Manual address writes reserve through
+// [IPAllocator.ReserveIfFree] so the check and the mark are one step.
 func (i *IPAllocator) Reserve(ip netip.Addr) {
 	i.mu.Lock()
 	defer i.mu.Unlock()

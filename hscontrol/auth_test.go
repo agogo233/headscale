@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"runtime"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/juanfont/headscale/hscontrol/capver"
 	"github.com/juanfont/headscale/hscontrol/db"
 	"github.com/juanfont/headscale/hscontrol/mapper"
 	"github.com/juanfont/headscale/hscontrol/state"
@@ -34,6 +37,59 @@ const (
 )
 
 var errNodeNotFoundAfterSetup = errors.New("node not found after setup")
+
+// TestRegisterRequestLogHidesAuthKey: the trace lines of a registration
+// print the request, whose auth key joins a node to the tailnet. Both are
+// reached: the registration, and the logout of an expired node that sends
+// its key along.
+func TestRegisterRequestLogHidesAuthKey(t *testing.T) {
+	logged := captureLog(t, zerolog.TraceLevel)
+
+	app := createTestApp(t)
+	user := app.state.CreateUserForTest("keyed")
+	pak, err := app.state.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+	require.NoError(t, err)
+
+	machine := key.NewMachine().Public()
+	ns := &noiseServer{headscale: app, machineKey: machine}
+	nodeKey := key.NewNode().Public()
+	followup := "https://headscale.example/register/" + string(types.MustAuthID())
+
+	register := func(expiry time.Time) {
+		rec := serveRegister(t, ns, tailcfg.RegisterRequest{
+			Version:  capver.MinSupportedCapabilityVersion,
+			NodeKey:  nodeKey,
+			Auth:     &tailcfg.RegisterResponseAuth{AuthKey: pak.Key},
+			Expiry:   expiry,
+			Hostinfo: &tailcfg.Hostinfo{Hostname: "keyed"},
+		})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	register(time.Time{})
+
+	node, ok := app.state.GetNodeByNodeKey(nodeKey)
+	require.True(t, ok)
+
+	_, _, err = app.state.SetNodeExpiry(node.ID(), new(time.Now().Add(-time.Minute)))
+	require.NoError(t, err)
+
+	register(time.Now().Add(-time.Minute))
+
+	out := logged.String()
+	require.Contains(t, out, `"message":"RegisterResponse"`)
+	require.Contains(t, out, "Node key expired, forcing re-authentication")
+	require.Contains(t, out, "hskey-auth-***")
+	require.NotContains(t, out, pak.Key)
+
+	got := registerRequestForLog(tailcfg.RegisterRequest{
+		Auth:     &tailcfg.RegisterResponseAuth{AuthKey: strings.Repeat("a", 48), Oauth2Token: &tailcfg.Oauth2Token{AccessToken: "secret"}},
+		Followup: followup,
+	})
+	require.Equal(t, "***", got.Auth.AuthKey, "a key of the old form")
+	require.Nil(t, got.Auth.Oauth2Token)
+	require.Equal(t, "https://headscale.example/register/hskey-authreq-***", got.Followup)
+}
 
 // interactiveStep defines a step in the interactive authentication workflow.
 type interactiveStep struct {
@@ -712,7 +768,7 @@ func TestAuthenticationFlows(t *testing.T) {
 					nodeToRegister.FinishAuth(types.AuthVerdict{Node: app.state.PutNodeInStoreForTest(*node)})
 				}()
 
-				return fmt.Sprintf("http://localhost:8080/register/%s", regID), nil
+				return "http://localhost:8080/register/" + regID.Raw(), nil
 			},
 			request: func(followupURL string) tailcfg.RegisterRequest {
 				return tailcfg.RegisterRequest{
@@ -725,6 +781,48 @@ func TestAuthenticationFlows(t *testing.T) {
 			validate: func(t *testing.T, resp *tailcfg.RegisterResponse, app *Headscale) { //nolint:thelper //nolint:thelper
 				assert.True(t, resp.MachineAuthorized)
 				assert.False(t, resp.NodeKeyExpired)
+			},
+		},
+		// TEST: Followup registration answers a rejection with its reason
+		// WHAT: Tests that a rejected auth request is reported to the waiting node
+		// INPUT: Followup request whose auth request an admin rejects
+		// EXPECTED: RegisterResponse with Error set and no new AuthURL
+		// WHY: The client shows the error and ends the login attempt, as on
+		// Tailscale SaaS; a new auth URL would silently wait on an answer
+		// that was already given.
+		{
+			name: "followup_registration_rejected",
+			setupFunc: func(t *testing.T, app *Headscale) (string, error) { //nolint:thelper //nolint:thelper
+				regID, err := types.NewAuthID()
+				if err != nil {
+					return "", err
+				}
+
+				nodeToRegister := types.NewRegisterAuthRequest(&types.RegistrationData{
+					MachineKey: machineKey1.Public(),
+					Hostname:   "followup-rejected-node",
+				})
+				require.NoError(t, app.state.SetAuthCacheEntry(regID, nodeToRegister))
+
+				// Simulate `headscale auth reject` deciding the request.
+				// [Headscale.handleRegister] will receive the verdict when it
+				// starts waiting.
+				go nodeToRegister.FinishAuth(types.AuthVerdict{Err: state.ErrAuthRequestRejected})
+
+				return "http://localhost:8080/register/" + regID.Raw(), nil
+			},
+			request: func(followupURL string) tailcfg.RegisterRequest {
+				return tailcfg.RegisterRequest{
+					Followup: followupURL,
+					NodeKey:  nodeKey1.Public(),
+				}
+			},
+			machineKey: machineKey1.Public,
+			wantAuth:   false,
+			validate: func(t *testing.T, resp *tailcfg.RegisterResponse, _ *Headscale) { //nolint:thelper //nolint:thelper
+				assert.Equal(t, state.ErrAuthRequestRejected.Error(), resp.Error,
+					"the rejection reason is the register error")
+				assert.Empty(t, resp.AuthURL, "a rejected registration must not restart the flow")
 			},
 		},
 		// TEST: Followup registration times out when auth not completed
@@ -747,7 +845,7 @@ func TestAuthenticationFlows(t *testing.T) {
 				require.NoError(t, app.state.SetAuthCacheEntry(regID, nodeToRegister))
 				// Don't call FinishRegistration - will timeout
 
-				return fmt.Sprintf("http://localhost:8080/register/%s", regID), nil
+				return "http://localhost:8080/register/" + regID.Raw(), nil
 			},
 			request: func(followupURL string) tailcfg.RegisterRequest {
 				return tailcfg.RegisterRequest{
@@ -1590,7 +1688,7 @@ func TestAuthenticationFlows(t *testing.T) {
 					nodeToRegister.FinishAuth(types.AuthVerdict{Node: types.NodeView{}}) // Empty view indicates cache expiry
 				}()
 
-				return fmt.Sprintf("http://localhost:8080/register/%s", regID), nil
+				return "http://localhost:8080/register/" + regID.Raw(), nil
 			},
 			request: func(followupURL string) tailcfg.RegisterRequest {
 				return tailcfg.RegisterRequest{
@@ -2052,7 +2150,7 @@ func TestAuthenticationFlows(t *testing.T) {
 					return "", err
 				}
 				// Don't add it to cache - it's already expired/missing
-				return regID.String(), nil
+				return regID.Raw(), nil
 			},
 			request: func(regID string) tailcfg.RegisterRequest {
 				return tailcfg.RegisterRequest{
@@ -3196,7 +3294,7 @@ func TestPreAuthKeyLogoutAndReloginDifferentUser(t *testing.T) {
 // Scenario:
 // 1. Node registers with user1 via pre-auth key
 // 2. Node logs out (expires)
-// 3. Admin runs: headscale auth register --auth-id <id> --user user2
+// 3. Admin runs: headscale auth register <id> user2
 //
 // Expected behavior:
 // - User1's original node should STILL EXIST (expired)
@@ -3275,7 +3373,7 @@ func TestWebFlowReauthDifferentUser(t *testing.T) {
 	require.NotEmpty(t, regID, "Should have valid registration ID")
 
 	// Step 4: Admin completes authentication via CLI
-	// This simulates: headscale auth register --auth-id <id> --user user2
+	// This simulates: headscale auth register <id> user2
 	node, _, err := app.state.HandleNodeFromAuthPath(
 		regID,
 		types.UserID(user2.ID), // Register to user2, not user1!
@@ -3373,7 +3471,7 @@ func createTestApp(t *testing.T, options ...func(*types.Config)) *Headscale {
 		option(&cfg)
 	}
 
-	app, err := NewHeadscale(&cfg)
+	app, err := NewHeadscale(t.Context(), &cfg)
 	require.NoError(t, err)
 
 	// Each close is registered as its part is made, so the parts close in
@@ -3394,6 +3492,29 @@ func createTestApp(t *testing.T, options ...func(*types.Config)) *Headscale {
 	return app
 }
 
+// httpResult is one HTTP exchange captured for comparison.
+type httpResult struct {
+	status int
+	body   []byte
+}
+
+func callHandler(handler http.Handler, method, path string, body []byte) httpResult {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+
+	req := httptest.NewRequestWithContext(context.Background(), method, path, reader)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	return httpResult{status: rec.Code, body: rec.Body.Bytes()}
+}
+
 // TestCreateTestAppStops: once a test that made an app ends, the app's node
 // store writer, map batcher and database pool have stopped, whatever the
 // test left in app.state; an app left running costs the tests after it a
@@ -3410,7 +3531,10 @@ func TestCreateTestAppStops(t *testing.T) {
 		{"its state swapped for one the test closes", func(t *testing.T, app *Headscale) {
 			t.Helper()
 
-			st, err := state.NewState(app.cfg)
+			// One state per database: the first lets go before the reopen.
+			require.NoError(t, app.state.Close())
+
+			st, err := state.NewState(t.Context(), app.cfg)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = st.Close() })
 
@@ -3480,7 +3604,8 @@ func TestRegistrationFollowupReleasesRejectedSession(t *testing.T) {
 	_, present := app.state.GetAuthCacheEntry(authID)
 	require.True(t, present, "a canceled poll must leave the pending session available")
 
-	body := fmt.Appendf(nil, `{"authId":%q}`, authID.String())
+	body := fmt.Appendf(nil, `{"authId":%q}`, authID.Raw())
+	// TODO(0.33): remove with /api/v1: reject through v0.
 	rejected := callHandler(newHumaTestHandler(app), http.MethodPost, "/api/v1/auth/reject", body)
 	require.Equal(t, http.StatusOK, rejected.status)
 
@@ -3488,9 +3613,17 @@ func TestRegistrationFollowupReleasesRejectedSession(t *testing.T) {
 	require.True(t, present, "the verdict must remain available to the follow-up")
 
 	followup, err := app.waitForFollowup(t.Context(), req.Followup, registrationDataFromRequest(req, machineKey))
+	require.NoError(t, err)
+	require.Equal(t, state.ErrAuthRequestRejected.Error(), followup.Error, "the follow-up is answered with the rejection")
+	require.Empty(t, followup.AuthURL, "a rejected registration must not restart the flow")
+
+	next, err := app.handleRegisterInteractive(tailcfg.RegisterRequest{
+		NodeKey:  key.NewNode().Public(),
+		Hostinfo: &tailcfg.Hostinfo{Hostname: "replacement-registration"},
+	}, key.NewMachine().Public())
 	require.NoError(t, err, "the rejected session must yield its slot to the replacement")
-	require.NotEmpty(t, followup.AuthURL)
-	require.NotEqual(t, initial.AuthURL, followup.AuthURL)
+	require.NotEmpty(t, next.AuthURL)
+	require.NotEqual(t, initial.AuthURL, next.AuthURL)
 
 	_, present = app.state.GetAuthCacheEntryForFollowup(authID)
 	require.False(t, present, "the rejected session must release its slot")
@@ -3604,7 +3737,7 @@ func TestFollowupVerdictReachesEveryReader(t *testing.T) {
 	<-reg.WaitForAuth()
 
 	resp, err := app.waitForFollowup(t.Context(),
-		fmt.Sprintf("http://localhost:8080/register/%s", authID),
+		"http://localhost:8080/register/"+authID.Raw(),
 		&types.RegistrationData{MachineKey: machineKey, NodeKey: key.NewNode().Public()})
 	require.NoError(t, err)
 	require.Empty(t, resp.AuthURL, "the second reader must not be sent to log in again")
@@ -4452,7 +4585,7 @@ func TestTaggedNodeWithoutUserToDifferentUser(t *testing.T) {
 	require.NotNil(t, alice, "Alice user should be created")
 
 	// Step 4: Re-register the node to alice via [state.State.HandleNodeFromAuthPath]
-	// This is what happens when running: headscale auth register --auth-id <id> --user alice
+	// This is what happens when running: headscale auth register <id> alice
 	nodeKey2 := key.NewNode()
 	registrationID := types.MustAuthID()
 	regEntry := types.NewRegisterAuthRequest(&types.RegistrationData{
@@ -4722,7 +4855,7 @@ func TestWaitForFollowupMachineKeyMismatch(t *testing.T) {
 		node.User = user
 		regEntry.FinishAuth(types.AuthVerdict{Node: app.state.PutNodeInStoreForTest(*node)})
 
-		return fmt.Sprintf("http://localhost:8080/register/%s", authID)
+		return "http://localhost:8080/register/" + authID.Raw()
 	}
 
 	followup := func(url string, machineKey key.MachinePublic) (*tailcfg.RegisterResponse, error) {
@@ -4790,7 +4923,7 @@ func TestWaitForFollowupMachineKeyMismatch(t *testing.T) {
 		})
 		require.NoError(t, app.state.SetAuthCacheEntry(authID, regEntry))
 
-		url := fmt.Sprintf("http://localhost:8080/register/%s", authID)
+		url := "http://localhost:8080/register/" + authID.Raw()
 		refusedAtOnce(t, url, foreignMachineKey.Public())
 
 		user := app.state.CreateUserForTest("followup-pending-user")
@@ -4809,7 +4942,7 @@ func TestWaitForFollowupMachineKeyMismatch(t *testing.T) {
 		authID := types.MustAuthID()
 		require.NoError(t, app.state.SetAuthCacheEntry(authID, types.NewSSHCheckAuthRequest(1, 2)))
 
-		refusedAtOnce(t, fmt.Sprintf("http://localhost:8080/register/%s", authID),
+		refusedAtOnce(t, "http://localhost:8080/register/"+authID.Raw(),
 			victimMachineKey.Public())
 	})
 }
@@ -4868,7 +5001,7 @@ func TestFollowupWaitPrefersCompletedAuthOverExpiredContext(t *testing.T) {
 		cancel()
 
 		regData := &types.RegistrationData{MachineKey: machineKey, NodeKey: nodeKey}
-		followup := fmt.Sprintf("http://localhost:8080/register/%s", regID)
+		followup := "http://localhost:8080/register/" + regID.Raw()
 
 		resp, err := app.waitForFollowup(ctx, followup, regData)
 		switch {
@@ -4986,7 +5119,7 @@ func TestFollowupParksOneRequestPerRegistration(t *testing.T) {
 		MachineKey: machineKey,
 		NodeKey:    key.NewNode().Public(),
 	}
-	followup := fmt.Sprintf("http://localhost:8080/register/%s", authID)
+	followup := "http://localhost:8080/register/" + authID.Raw()
 
 	const followups = 50
 
@@ -5059,7 +5192,7 @@ func TestFollowupURLLength(t *testing.T) {
 			t.Parallel()
 
 			app := createTestApp(t)
-			followup := fmt.Sprintf("http://localhost:8080/register/%s?padding=", types.MustAuthID())
+			followup := fmt.Sprintf("http://localhost:8080/register/%s?padding=", types.MustAuthID().Raw())
 			followup += strings.Repeat("x", length-len(followup))
 			regData := &types.RegistrationData{
 				MachineKey: key.NewMachine().Public(),
@@ -5108,7 +5241,7 @@ func TestFollowupRefreshKeepsAuthMetadata(t *testing.T) {
 
 			expiry := time.Now().UTC().Add(time.Hour)
 			req := tailcfg.RegisterRequest{
-				Followup: fmt.Sprintf("http://localhost:8080/register/%s", authID),
+				Followup: "http://localhost:8080/register/" + authID.Raw(),
 				NodeKey:  key.NewNode().Public(),
 				Expiry:   expiry,
 				Hostinfo: &tailcfg.Hostinfo{
@@ -5136,6 +5269,50 @@ func TestFollowupRefreshKeepsAuthMetadata(t *testing.T) {
 			}, entry.RegistrationData())
 			req.Hostinfo.RequestTags[0] = "tag:changed"
 			assert.Equal(t, []string{"tag:router"}, entry.RegistrationData().Hostinfo.RequestTags)
+		})
+	}
+}
+
+// TestDelayedLogoutKeepsReregisteredNode holds that a logout read before the
+// machine registered again under a new node key neither expires nor deletes
+// the node it registered.
+func TestDelayedLogoutKeepsReregisteredNode(t *testing.T) {
+	for _, ephemeral := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ephemeral=%t", ephemeral), func(t *testing.T) {
+			app := createTestApp(t)
+			user := app.state.CreateUserForTest("logout-owner")
+			machine := key.NewMachine().Public()
+
+			oldKey, err := app.state.CreatePreAuthKey(user.TypedID(), true, ephemeral, nil, nil)
+			require.NoError(t, err)
+
+			req := tailcfg.RegisterRequest{
+				Auth:     &tailcfg.RegisterResponseAuth{AuthKey: oldKey.Key},
+				NodeKey:  key.NewNode().Public(),
+				Hostinfo: &tailcfg.Hostinfo{Hostname: "logout-node"},
+			}
+			stale, _, err := app.state.HandleNodeFromPreAuthKey(req, machine)
+			require.NoError(t, err)
+
+			logout := tailcfg.RegisterRequest{NodeKey: req.NodeKey, Expiry: time.Unix(123, 0)}
+
+			freshKey, err := app.state.CreatePreAuthKey(user.TypedID(), true, false, nil, nil)
+			require.NoError(t, err)
+
+			req.Auth = &tailcfg.RegisterResponseAuth{AuthKey: freshKey.Key}
+			req.NodeKey = key.NewNode().Public()
+			fresh, _, err := app.state.HandleNodeFromPreAuthKey(req, machine)
+			require.NoError(t, err)
+			require.Equal(t, stale.ID(), fresh.ID())
+
+			resp, err := app.handleLogout(stale, logout, machine)
+			require.NoError(t, err)
+			require.True(t, resp.NodeKeyExpired, "the logged-out key is not current")
+
+			live, ok := app.state.GetNodeByID(fresh.ID())
+			require.True(t, ok, "re-registered node deleted by a stale logout")
+			require.Equal(t, fresh.NodeKey(), live.NodeKey())
+			require.False(t, live.IsExpired(), "re-registered node expired by a stale logout")
 		})
 	}
 }

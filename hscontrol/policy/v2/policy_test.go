@@ -2765,6 +2765,7 @@ func TestViaRoutesForPeer(t *testing.T) {
 		for id := types.NodeID(2); id <= 4; id++ {
 			nodes = append(nodes, &types.Node{
 				ID:             id,
+				Approved:       true,
 				Hostname:       fmt.Sprintf("router-%d", id),
 				IPv4:           ap(fmt.Sprintf("100.64.0.%d", id)),
 				User:           new(users[0]),
@@ -2824,6 +2825,19 @@ func TestViaRoutesForPeer(t *testing.T) {
 				}
 			})
 		}
+
+		t.Run("pending router cannot win fallback", func(t *testing.T) {
+			pending := *nodes[1]
+			pending.Approved = false
+			updated := slices.Clone(nodes)
+			updated[1] = &pending
+			_, err := pm.SetNodes(updated.ViewSlice())
+			require.NoError(t, err)
+
+			pm.SetRouterSession(func(types.NodeID) (time.Time, bool) { return time.Time{}, false })
+			result := pm.ViaRoutesForPeer(updated[0].View(), updated[2].View())
+			require.Equal(t, []netip.Prefix{route}, result.Include)
+		})
 	})
 }
 
@@ -3885,6 +3899,22 @@ func TestTagOwnedByTags(t *testing.T) {
 		var nilPM *PolicyManager
 		require.False(t, nilPM.TagOwnedByTags("tag:leaf", []string{"tag:root"}))
 	})
+
+	t.Run("TagsOwnedByTags lists what TagOwnedByTags allows", func(t *testing.T) {
+		require.Equal(t, []string{"tag:mid", "tag:root"}, pm.TagsOwnedByTags([]string{"tag:root"}))
+		require.Equal(t, []string{"tag:leaf", "tag:lone", "tag:mid"}, pm.TagsOwnedByTags([]string{"tag:mid", "tag:lone"}))
+		require.Empty(t, pm.TagsOwnedByTags(nil))
+
+		var nilPM *PolicyManager
+		require.Empty(t, nilPM.TagsOwnedByTags([]string{"tag:x"}), "as TagOwnedByTags: a nil manager allows nothing")
+	})
+
+	t.Run("PolicyTags lists tagOwners by name", func(t *testing.T) {
+		require.Equal(t, []string{"tag:leaf", "tag:lone", "tag:mid", "tag:root"}, pm.PolicyTags())
+
+		var nilPM *PolicyManager
+		require.Equal(t, []string{}, nilPM.PolicyTags())
+	})
 }
 
 // benchPolicies are the ACL shapes BenchmarkBuildPeerMap and
@@ -4017,7 +4047,9 @@ func BenchmarkFilterForAllNodes(b *testing.B) {
 
 					for _, node := range nodes {
 						_, err := pm.FilterForNode(node.View())
-						require.NoError(b, err)
+						if err != nil {
+							b.Fatal(err)
+						}
 					}
 				}
 			})
@@ -4042,7 +4074,9 @@ func BenchmarkMatchersForAllNodes(b *testing.B) {
 
 					for _, node := range nodes {
 						_, err := pm.MatchersForNode(node.View())
-						require.NoError(b, err)
+						if err != nil {
+							b.Fatal(err)
+						}
 					}
 				}
 			})
@@ -4966,7 +5000,9 @@ func BenchmarkCompileWideACL(b *testing.B) {
 	b.Run("new", func(b *testing.B) {
 		for b.Loop() {
 			_, err := NewPolicyManager(pol, nil, after.ViewSlice())
-			require.NoError(b, err)
+			if err != nil {
+				b.Fatal(err)
+			}
 		}
 	})
 
@@ -4979,8 +5015,9 @@ func BenchmarkCompileWideACL(b *testing.B) {
 		i := 0
 		for b.Loop() {
 			changed, err := pm.SetNodes(sets[i%2].ViewSlice())
-			require.NoError(b, err)
-			require.True(b, changed)
+			if err != nil || !changed {
+				b.Fatalf("SetNodes: changed=%t, err=%v", changed, err)
+			}
 
 			i++
 		}
@@ -5185,7 +5222,7 @@ func TestSetNodesUnapprovedRoutesKeepGeneration(t *testing.T) {
 			require.Equal(
 				t,
 				[]netip.Prefix{route},
-				pm.nodesByID[router.ID].AnnouncedRoutes(),
+				pm.nodesByID[router.ID].AnnouncedRoutes().AsSlice(),
 			)
 
 			approved := announced.Clone()

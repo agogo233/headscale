@@ -94,7 +94,7 @@ are configured, a user needs to pass all of them.
 === "Allowed users/emails"
 
     - Check the email address of each authenticating user against the list of allowed email addresses and only authorize
-      users whose email is part of the `allowed_users` list.
+      users whose email is part of the `allowed_emails` list.
     - A verified email address is required [unless email verification is disabled](#control-email-verification).
     - Access allowed: `alice@example.com`, `bob@example.net`
     - Access denied: `mallory@example.net`
@@ -104,7 +104,7 @@ are configured, a user needs to pass all of them.
       issuer: "https://sso.example.com"
       client_id: "headscale"
       client_secret: "generated-secret"
-      allowed_users:
+      allowed_emails:
         - "alice@example.com"
         - "bob@example.net"
     ```
@@ -133,7 +133,7 @@ the profile uses the email only when the latest login reports `email_verified: t
 malformed email clears the previously stored address.
 
 Unverified emails may be allowed in case an identity provider does not send the `email_verified` claim or email
-verification is not required. With `email_verified_required: false`, the latest login's email is stored without
+verification is not required. With `require_verified_email: false`, the latest login's email is stored without
 requiring verification. An absent or malformed email still clears the previously stored address.
 
 ```yaml hl_lines="5"
@@ -141,7 +141,7 @@ oidc:
   issuer: "https://sso.example.com"
   client_id: "headscale"
   client_secret: "generated-secret"
-  email_verified_required: false
+  require_verified_email: false
 ```
 
 ### Customize node expiration
@@ -174,7 +174,7 @@ reauthenticate. The default node expiration can be configured via the top-level 
     A node can be expired immediately via:
 
     ```console
-    headscale node expire -i <NODE_ID>
+    headscale nodes expire <NODE_ID>
     ```
 
 ### Reference a user in the policy
@@ -214,7 +214,7 @@ matches, remain ambiguous.
     value never changes for a particular user. It is usually an opaque and long string and its value is currently only
     available from the [API](api.md), database or directly from your identity provider).
 
-    Use the [API](api.md) with the `/api/v1/user` endpoint to fetch the provider identifier (`providerId`). The value
+    Use the [API](api.md) with the `/api/headscale/v0/users` endpoint to fetch the provider identifier (`providerId`). The value
     (be sure to append an `@` in case the provider identifier doesn't already contain an `@` somewhere) can be used
     directly to reference a user in the policy. To improve readability of the policy, one may use the `groups` section
     as an alias:
@@ -244,7 +244,7 @@ endpoint.
 
 | Headscale profile   | OIDC claim           | Notes / examples                                                                                  |
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| email address       | `email`              | Only verified emails are synchronized, unless `email_verified_required: false` is configured      |
+| email address       | `email`              | Only verified emails are synchronized, unless `require_verified_email: false` is configured       |
 | display name        | `name`               | eg: `Sam Smith`                                                                                   |
 | username            | `preferred_username` | Depends on identity provider, eg: `ssmith`, `ssmith@idp.example.com`, `\\example.com\ssmith`      |
 | profile picture     | `picture`            | URL to a profile picture or avatar                                                                |
@@ -259,7 +259,7 @@ endpoint.
 - The username provided by the identity provider needs to adhere to this pattern:
     - The username must be at least two characters long.
     - It must only contain letters, digits, hyphens, dots, underscores, and up to a single `@`.
-    - The username must start with a letter.
+    - The username must start with a letter or a digit 0-9.
 
 Please see the [GitHub label "OIDC"](https://github.com/juanfont/headscale/labels/OIDC) for OIDC related issues.
 

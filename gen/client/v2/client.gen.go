@@ -36,6 +36,31 @@ func (e DeviceUpdateStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListDevicesParamsAuthorized.
+const (
+	False ListDevicesParamsAuthorized = "false"
+	True  ListDevicesParamsAuthorized = "true"
+)
+
+// Valid indicates whether the value is a known member of the ListDevicesParamsAuthorized enum.
+func (e ListDevicesParamsAuthorized) Valid() bool {
+	switch e {
+	case False:
+		return true
+	case True:
+		return true
+	default:
+		return false
+	}
+}
+
+// ApiError defines model for ApiError.
+type ApiError struct {
+	Data    *[]ApiErrorData `json:"data,omitempty"`
+	Message string          `json:"message"`
+	Status  int64           `json:"status"`
+}
+
 // ApiErrorData defines model for ApiErrorData.
 type ApiErrorData struct {
 	Errors *[]string `json:"errors,omitempty"`
@@ -157,7 +182,7 @@ type ErrorDetail struct {
 type ErrorModel struct {
 	// Detail A human-readable explanation specific to this occurrence of the problem.
 	//
-	// Example: Property foo is required but is missing.
+	// Examples: Property foo is required but is missing.
 	Detail *string `json:"detail,omitempty"`
 
 	// Errors Optional list of individual error details
@@ -165,22 +190,22 @@ type ErrorModel struct {
 
 	// Instance A URI reference that identifies the specific occurrence of the problem.
 	//
-	// Example: https://example.com/error-log/abc123
+	// Examples: https://example.com/error-log/abc123
 	Instance *string `json:"instance,omitempty"`
 
 	// Status HTTP status code
 	//
-	// Example: 400
+	// Examples: 400
 	Status *int64 `json:"status,omitempty"`
 
 	// Title A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
 	//
-	// Example: Bad Request
+	// Examples: Bad Request
 	Title *string `json:"title,omitempty"`
 
 	// Type A URI reference to human-readable documentation for the error.
 	//
-	// Example: https://example.com/errors/example
+	// Examples: https://example.com/errors/example
 	Type *string `json:"type,omitempty"`
 }
 
@@ -214,7 +239,7 @@ type KeyDeviceCapabilities struct {
 // KeyDeviceCreateCapabilities defines model for KeyDeviceCreateCapabilities.
 type KeyDeviceCreateCapabilities struct {
 	Ephemeral     bool      `json:"ephemeral"`
-	Preauthorized bool      `json:"preauthorized"`
+	Preauthorized *bool     `json:"preauthorized,omitempty"`
 	Reusable      bool      `json:"reusable"`
 	Tags          *[]string `json:"tags,omitempty"`
 }
@@ -342,8 +367,12 @@ type ValidateACLJSONBody = openapi_types.File
 
 // ListDevicesParams defines parameters for ListDevices.
 type ListDevicesParams struct {
-	Fields *string `form:"fields,omitempty" json:"fields,omitempty"`
+	Fields     *string                      `form:"fields,omitempty" json:"fields,omitempty"`
+	Authorized *ListDevicesParamsAuthorized `form:"authorized,omitempty" json:"authorized,omitempty"`
 }
+
+// ListDevicesParamsAuthorized defines parameters for ListDevices.
+type ListDevicesParamsAuthorized string
 
 // ListKeysParams defines parameters for ListKeys.
 type ListKeysParams struct {
@@ -2169,6 +2198,18 @@ func NewListDevicesRequest(server string, tailnet string, params *ListDevicesPar
 
 		}
 
+		if params.Authorized != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "authorized", *params.Authorized, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -3143,7 +3184,7 @@ type AuthorizeDeviceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *EmptyOutputBody
+	JSON200 *interface{}
 	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
 	ApplicationproblemJSON400 *ErrorModel
 	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
@@ -3159,7 +3200,7 @@ type AuthorizeDeviceResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r AuthorizeDeviceResponse) GetJSON200() *EmptyOutputBody {
+func (r AuthorizeDeviceResponse) GetJSON200() *interface{} {
 	return r.JSON200
 }
 
@@ -3636,6 +3677,8 @@ type SetDeviceTagsResponse struct {
 	ApplicationproblemJSON403 *ErrorModel
 	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
 	ApplicationproblemJSON404 *ErrorModel
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ApiError
 	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
 	ApplicationproblemJSON422 *ErrorModel
 	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
@@ -3665,6 +3708,11 @@ func (r SetDeviceTagsResponse) GetApplicationproblemJSON403() *ErrorModel {
 // GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
 func (r SetDeviceTagsResponse) GetApplicationproblemJSON404() *ErrorModel {
 	return r.ApplicationproblemJSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SetDeviceTagsResponse) GetJSON409() *ApiError {
+	return r.JSON409
 }
 
 // GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
@@ -5513,7 +5561,7 @@ func ParseAuthorizeDeviceResponse(rsp *http.Response) (*AuthorizeDeviceResponse,
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest EmptyOutputBody
+		var dest interface{}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -5940,6 +5988,13 @@ func ParseSetDeviceTagsResponse(rsp *http.Response) (*SetDeviceTagsResponse, err
 			return nil, err
 		}
 		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ApiError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest ErrorModel
