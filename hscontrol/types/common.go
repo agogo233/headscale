@@ -92,16 +92,15 @@ func (r AuthID) MarshalText() ([]byte, error) { return []byte(r.Hidden()), nil }
 
 func (r AuthID) Validate() error {
 	if !strings.HasPrefix(string(r), authIDPrefix) {
-		return fmt.Errorf(
-			"%w: expected prefix %q",
-			ErrInvalidAuthIDPrefix, authIDPrefix,
-		)
+		return fmt.Errorf("%w: expected prefix %q", ErrInvalidAuthIDPrefix, authIDPrefix)
 	}
 
 	if len(r) != AuthIDLength {
 		return fmt.Errorf(
 			"%w: expected %d, got %d",
-			ErrInvalidAuthIDLength, AuthIDLength, len(r),
+			ErrInvalidAuthIDLength,
+			AuthIDLength,
+			len(r),
 		)
 	}
 
@@ -241,7 +240,11 @@ func (rn *AuthRequest) PrepareForCache() error {
 	}
 
 	if len(data) > MaxRegistrationPayloadBytes {
-		return fmt.Errorf("%w: limit %d bytes", ErrRegistrationPayloadTooLarge, MaxRegistrationPayloadBytes)
+		return fmt.Errorf(
+			"%w: limit %d bytes",
+			ErrRegistrationPayloadTooLarge,
+			MaxRegistrationPayloadBytes,
+		)
 	}
 
 	rn.regDataJSON = string(data)

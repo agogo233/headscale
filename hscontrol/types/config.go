@@ -38,9 +38,13 @@ const (
 )
 
 var (
-	errInvalidPKCEMethod            = errors.New("pkce.method must be either 'plain' or 'S256'")
-	errURLSyntax                    = errors.New("invalid URL syntax")
-	ErrNoPrefixConfigured           = errors.New("no IPv4 or IPv6 prefix configured, minimum one prefix is required")
+	errInvalidPKCEMethod = errors.New(
+		"pkce.method must be either 'plain' or 'S256'",
+	)
+	errURLSyntax          = errors.New("invalid URL syntax")
+	ErrNoPrefixConfigured = errors.New(
+		"no IPv4 or IPv6 prefix configured, minimum one prefix is required",
+	)
 	ErrInvalidAllocationStrategy    = errors.New("invalid prefix allocation strategy")
 	ErrPrefixOutsideTailscaleRanges = errors.New("prefix outside the Tailscale ranges")
 )
@@ -59,7 +63,9 @@ func DefaultChallengeResolvers() []string {
 
 // IPAllocationStrategy is how new node IPs are picked. "" decodes without
 // error to the zero value (unset).
-type IPAllocationStrategy string //nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+//
+//nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+type IPAllocationStrategy string
 
 const (
 	// IPAllocationStrategySequential takes the next free address after
@@ -71,7 +77,9 @@ const (
 
 // PolicyMode is where the policy is stored. "" decodes without error to the
 // zero value (unset).
-type PolicyMode string //nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+//
+//nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+type PolicyMode string
 
 const (
 	// PolicyModeDB keeps the policy in the database, set with `headscale
@@ -190,9 +198,9 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	// octal (`"0770"`): unquoted, YAML reads `0770` as the number 504.
 	UnixSocketPermission FileMode `example:"\"0660\"" koanf:"unix_socket_permission"`
 
-	// TrustedProxies are the CIDRs of reverse proxies whose `True-Client-IP`,
-	// `X-Real-IP` and `X-Forwarded-For` headers are honoured. Empty ignores
-	// those headers. Set without a proxy in front, clients can spoof their
+	// TrustedProxies are the CIDRs of reverse proxies whose `X-Forwarded-For`
+	// header is honoured, read from the right past these CIDRs. Empty
+	// ignores it. Set without a proxy in front, clients can spoof their
 	// source IP in logs and the `ip:publicAddress` posture attribute.
 	TrustedProxies []netip.Prefix `example:"[\"192.0.2.10/32\",\"2001:db8::10/128\"]" koanf:"trusted_proxies"`
 
@@ -460,7 +468,9 @@ func (c DNSChallengeConfig) ProviderNameText() (string, bool) {
 
 // NewProvider builds the provider ProviderSettings names, handing secret
 // each string setting under its full config key.
-func (c DNSChallengeConfig) NewProvider(secret func(key, value string) (string, error)) (hsdns.Provider, error) {
+func (c DNSChallengeConfig) NewProvider(
+	secret func(key, value string) (string, error),
+) (hsdns.Provider, error) {
 	return hsdns.NewProvider(
 		c.ProviderName(),
 		c.ProviderSettings,
@@ -927,6 +937,25 @@ type CLIConfig struct {
 type APIConfig struct {
 	// CORS is which web pages in a browser may call the API.
 	CORS CORSConfig `koanf:"cors"`
+
+	// RateLimit shares one limit across /api/headscale/v0, /api/v2 and /api/v1
+	// per client address (IPv6 /64). The unix socket is exempt.
+	RateLimit APIRateLimit `koanf:"rate_limit"`
+}
+
+// APIRateLimit bounds the requests one client address sends to
+// `/api/headscale/v0`, `/api/v2` and `/api/v1` over TCP; the unix socket is
+// not limited. The address is the one `trusted_proxies` resolves, and IPv6
+// addresses count per /64. A request over the limit is answered 429 with
+// `Retry-After`.
+type APIRateLimit struct {
+	// Requests is the target number of requests per `window`.
+	// 0 turns the limit off.
+	Requests int `example:"300" koanf:"requests"`
+
+	// Window is at least 1s. The server estimates the sliding count from
+	// the current window and a weighted share of the previous one.
+	Window time.Duration `example:"\"1m\"" koanf:"window"`
 }
 
 // CORSConfig lets a web UI on another origin call the API from a browser.
@@ -1172,7 +1201,14 @@ func (d DNSConfig) NameserverWarnings() []string {
 	check := func(key string, nameservers []string) {
 		for _, ns := range nameservers {
 			if !validNameserver(ns) {
-				warnings = append(warnings, fmt.Sprintf("invalid nameserver %q in %s, ignoring", redactedURL(ns), key))
+				warnings = append(
+					warnings,
+					fmt.Sprintf(
+						"invalid nameserver %q in %s, ignoring",
+						redactedURL(ns),
+						key,
+					),
+				)
 			}
 		}
 	}

@@ -53,8 +53,10 @@ var (
 	errOIDCAllowedDomains      = errors.New(
 		"authenticated principal does not match any allowed domain",
 	)
-	errOIDCAllowedGroups = errors.New("authenticated principal is not in any allowed group")
-	errOIDCAllowedUsers  = errors.New(
+	errOIDCAllowedGroups = errors.New(
+		"authenticated principal is not in any allowed group",
+	)
+	errOIDCAllowedUsers = errors.New(
 		"authenticated principal does not match any allowed user",
 	)
 	errOIDCUnverifiedEmail = errors.New("authenticated principal has an unverified email")
@@ -144,7 +146,8 @@ func oidcCallbackURL(serverURL string) string {
 }
 
 func (a *AuthProviderOIDC) oidcCallbackPath() string {
-	if u, err := url.Parse(oidcCallbackURL(a.serverURL)); err == nil { //nolint:noinlineerr
+	//nolint:noinlineerr
+	if u, err := url.Parse(oidcCallbackURL(a.serverURL)); err == nil {
 		return u.Path
 	}
 
@@ -191,17 +194,33 @@ func (a *AuthProviderOIDC) authHandler(
 
 	authReq, ok := a.h.state.GetAuthCacheEntry(authID)
 	if !ok {
-		httpUserError(writer, NewHTTPError(http.StatusGone, "login session expired, try again", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusGone, "login session expired, try again", nil),
+		)
+
 		return
 	}
 
 	if registration && !authReq.IsRegistration() {
-		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "auth session is not for node registration", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(
+				http.StatusBadRequest,
+				"auth session is not for node registration",
+				nil,
+			),
+		)
+
 		return
 	}
 
 	if !registration && !authReq.IsSSHCheck() {
-		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "auth session is not for SSH check", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusBadRequest, "auth session is not for SSH check", nil),
+		)
+
 		return
 	}
 
@@ -213,7 +232,11 @@ func (a *AuthProviderOIDC) authHandler(
 		Registration: registration,
 	}
 
-	extras := make([]oauth2.AuthCodeOption, 0, len(a.cfg.ExtraParams)+defaultOAuthOptionsCount)
+	extras := make(
+		[]oauth2.AuthCodeOption,
+		0,
+		len(a.cfg.ExtraParams)+defaultOAuthOptionsCount,
+	)
 	// Add PKCE verification if enabled
 	if a.cfg.PKCE.Enabled {
 		verifier := oauth2.GenerateVerifier()
@@ -226,12 +249,24 @@ func (a *AuthProviderOIDC) authHandler(
 			extras = append(extras, oauth2.S256ChallengeOption(verifier))
 		case types.PKCEMethodPlain:
 			// oauth2 does not have a plain challenge option, so we add it manually
-			extras = append(extras, oauth2.SetAuthURLParam("code_challenge_method", "plain"), oauth2.SetAuthURLParam("code_challenge", verifier))
+			extras = append(
+				extras,
+				oauth2.SetAuthURLParam("code_challenge_method", "plain"),
+				oauth2.SetAuthURLParam("code_challenge", verifier),
+			)
 		default:
 			// An unknown method must not silently emit no challenge: a
 			// verifier was generated and is sent at token exchange, so a
 			// missing challenge degrades to no-PKCE without anyone noticing.
-			httpError(writer, NewHTTPError(http.StatusInternalServerError, "internal server error", fmt.Errorf("%w: %q", errInvalidPKCEMethod, a.cfg.PKCE.Method)))
+			httpError(
+				writer,
+				NewHTTPError(
+					http.StatusInternalServerError,
+					"internal server error",
+					fmt.Errorf("%w: %q", errInvalidPKCEMethod, a.cfg.PKCE.Method),
+				),
+			)
+
 			return
 		}
 	}
@@ -245,7 +280,14 @@ func (a *AuthProviderOIDC) authHandler(
 
 	if !a.addAuthInfoToState(state, registrationInfo) {
 		writer.Header().Set("Retry-After", "10")
-		httpUserError(writer, NewHTTPError(http.StatusServiceUnavailable, "too many pending OIDC logins, try again later", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(
+				http.StatusServiceUnavailable,
+				"too many pending OIDC logins, try again later",
+				nil,
+			),
+		)
 
 		return
 	}
@@ -283,7 +325,11 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	}
 
 	if state != cookieState.Value {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "state did not match", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "state did not match", nil),
+		)
+
 		return
 	}
 
@@ -291,12 +337,20 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	// retrying then requires a fresh login flow rather than reusing the callback.
 	authInfo := a.getAuthInfoFromState(state)
 	if authInfo == nil {
-		httpUserError(writer, NewHTTPError(http.StatusGone, "login session expired, try again", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusGone, "login session expired, try again", nil),
+		)
+
 		return
 	}
 
 	if req.URL.Query().Get("error") != "" {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "OIDC authentication failed", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "OIDC authentication failed", nil),
+		)
+
 		return
 	}
 
@@ -313,7 +367,11 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	}
 
 	if idToken.Nonce == "" {
-		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "nonce not found in IDToken", err))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusBadRequest, "nonce not found in IDToken", err),
+		)
+
 		return
 	}
 
@@ -326,7 +384,11 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	}
 
 	if idToken.Nonce != nonce.Value {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "nonce did not match", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "nonce did not match", nil),
+		)
+
 		return
 	}
 
@@ -347,7 +409,10 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	// https://openid.net/specs/openid-connect-core-1_0.html#UserInfo
 	var userinfo *oidc.UserInfo
 
-	userinfo, err = a.oidcProvider.UserInfo(req.Context(), oauth2.StaticTokenSource(oauth2Token))
+	userinfo, err = a.oidcProvider.UserInfo(
+		req.Context(),
+		oauth2.StaticTokenSource(oauth2Token),
+	)
 	if err != nil {
 		util.LogErr(err, "could not get userinfo; only using claims from id token")
 	}
@@ -362,7 +427,10 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 		claims.Username = cmp.Or(userinfoClaims.PreferredUsername, claims.Username)
 		claims.Name = cmp.Or(userinfoClaims.Name, claims.Name)
 
-		claims.ProfilePictureURL = cmp.Or(userinfoClaims.Picture, claims.ProfilePictureURL)
+		claims.ProfilePictureURL = cmp.Or(
+			userinfoClaims.Picture,
+			claims.ProfilePictureURL,
+		)
 		if userinfoClaims.Groups != nil {
 			claims.Groups = userinfoClaims.Groups
 		}
@@ -377,8 +445,17 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 	}
 
 	if !claims.IdentifierKeepsSubject() {
-		log.Warn().Str("subject", claims.Sub).Msg("OIDC subject would be altered by provider identifier cleaning")
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "OIDC subject cannot be used as a provider identifier", nil))
+		log.Warn().
+			Str("subject", claims.Sub).
+			Msg("OIDC subject would be altered by provider identifier cleaning")
+		httpUserError(
+			writer,
+			NewHTTPError(
+				http.StatusForbidden,
+				"OIDC subject cannot be used as a provider identifier",
+				nil,
+			),
+		)
 
 		return
 	}
@@ -396,10 +473,20 @@ func (a *AuthProviderOIDC) OIDCCallbackHandler(
 
 	a.h.Change(userChange)
 
-	a.beginConfirmation(writer, req, authInfo.AuthID, authInfo.Registration, user, nodeExpiry)
+	a.beginConfirmation(
+		writer,
+		req,
+		authInfo.AuthID,
+		authInfo.Registration,
+		user,
+		nodeExpiry,
+	)
 }
 
-func userInfoForSubject(userinfo *oidc.UserInfo, subject string) (types.OIDCUserInfo, bool) {
+func userInfoForSubject(
+	userinfo *oidc.UserInfo,
+	subject string,
+) (types.OIDCUserInfo, bool) {
 	var claims types.OIDCUserInfo
 	if userinfo == nil || userinfo.Claims(&claims) != nil {
 		return claims, false
@@ -441,7 +528,11 @@ func extractCodeAndStateParamFromRequest(
 
 	hasAuthenticationResult := code != "" || query.Get("error") != ""
 	if !hasAuthenticationResult || state == "" {
-		return "", "", NewHTTPError(http.StatusBadRequest, "missing code or state parameter", errEmptyOIDCCallbackParams)
+		return "", "", NewHTTPError(
+			http.StatusBadRequest,
+			"missing code or state parameter",
+			errEmptyOIDCCallbackParams,
+		)
 	}
 
 	// Reject states that are too short for [getCookieName] to splice
@@ -449,7 +540,11 @@ func extractCodeAndStateParamFromRequest(
 	// ?state=abc panics on the slice out-of-range and is recovered by
 	// chi's [middleware.Recoverer], amplifying small-DoS log noise.
 	if len(state) < cookieNamePrefixLen {
-		return "", "", NewHTTPError(http.StatusBadRequest, "invalid state parameter", errOIDCStateTooShort)
+		return "", "", NewHTTPError(
+			http.StatusBadRequest,
+			"invalid state parameter",
+			errOIDCStateTooShort,
+		)
 	}
 
 	return code, state, nil
@@ -469,7 +564,11 @@ func (a *AuthProviderOIDC) getOauth2Token(
 
 	oauth2Token, err := a.oauth2Config.Exchange(ctx, code, exchangeOpts...)
 	if err != nil {
-		return nil, NewHTTPError(http.StatusForbidden, "invalid code", fmt.Errorf("exchanging code for token: %w", err))
+		return nil, NewHTTPError(
+			http.StatusForbidden,
+			"invalid code",
+			fmt.Errorf("exchanging code for token: %w", err),
+		)
 	}
 
 	return oauth2Token, nil
@@ -489,7 +588,11 @@ func (a *AuthProviderOIDC) extractIDToken(
 
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, NewHTTPError(http.StatusForbidden, "failed to verify id_token", fmt.Errorf("verifying ID token: %w", err))
+		return nil, NewHTTPError(
+			http.StatusForbidden,
+			"failed to verify id_token",
+			fmt.Errorf("verifying ID token: %w", err),
+		)
 	}
 
 	return idToken, nil
@@ -504,7 +607,11 @@ func validateOIDCAllowedDomains(
 	if len(allowedDomains) > 0 {
 		if _, domain, found := strings.CutLast(claims.Email, "@"); !found ||
 			!slices.Contains(allowedDomains, domain) {
-			return NewHTTPError(http.StatusUnauthorized, "unauthorised domain", errOIDCAllowedDomains)
+			return NewHTTPError(
+				http.StatusUnauthorized,
+				"unauthorised domain",
+				errOIDCAllowedDomains,
+			)
 		}
 	}
 
@@ -525,7 +632,11 @@ func validateOIDCAllowedGroups(
 		}
 	}
 
-	return NewHTTPError(http.StatusUnauthorized, "unauthorised group", errOIDCAllowedGroups)
+	return NewHTTPError(
+		http.StatusUnauthorized,
+		"unauthorised group",
+		errOIDCAllowedGroups,
+	)
 }
 
 // validateOIDCAllowedUsers checks that if AllowedEmails is provided,
@@ -535,7 +646,11 @@ func validateOIDCAllowedUsers(
 	claims *types.OIDCClaims,
 ) error {
 	if !slices.Contains(allowedUsers, claims.Email) {
-		return NewHTTPError(http.StatusUnauthorized, "unauthorised user", errOIDCAllowedUsers)
+		return NewHTTPError(
+			http.StatusUnauthorized,
+			"unauthorised user",
+			errOIDCAllowedUsers,
+		)
 	}
 
 	return nil
@@ -570,7 +685,11 @@ func doOIDCAuthorization(
 
 	hasEmailTests := len(cfg.AllowedDomains) > 0 || len(cfg.AllowedEmails) > 0
 	if !trustEmail && hasEmailTests {
-		return NewHTTPError(http.StatusUnauthorized, "unverified email", errOIDCUnverifiedEmail)
+		return NewHTTPError(
+			http.StatusUnauthorized,
+			"unverified email",
+			errOIDCUnverifiedEmail,
+		)
 	}
 
 	if len(cfg.AllowedDomains) > 0 {
@@ -612,7 +731,8 @@ func (a *AuthProviderOIDC) addAuthInfoToState(state string, info AuthInfo) bool 
 		return false
 	}
 
-	if info.Registration && a.authCacheRegistrations.Load() >= int64(a.authCache.Cap()-authCacheSSHReserve) {
+	if info.Registration &&
+		a.authCacheRegistrations.Load() >= int64(a.authCache.Cap()-authCacheSSHReserve) {
 		return false
 	}
 
@@ -677,10 +797,13 @@ func (a *AuthProviderOIDC) createOrUpdateUserFromClaim(
 			return nil, change.Change{}, fmt.Errorf("creating user: %w", err)
 		}
 	} else {
-		_, c, err = a.h.state.UpdateUser(types.UserID(user.ID), func(u *types.User) error {
-			*u = *user
-			return nil
-		})
+		_, c, err = a.h.state.UpdateUser(
+			types.UserID(user.ID),
+			func(u *types.User) error {
+				*u = *user
+				return nil
+			},
+		)
 		if err != nil {
 			return nil, change.Change{}, fmt.Errorf("updating user: %w", err)
 		}
@@ -733,7 +856,8 @@ func (a *AuthProviderOIDC) setRegisterConfirmCookie(
 	// Scope the cookie to the browser-facing path, which carries the
 	// reverse proxy's prefix; the routed path does not.
 	path := "/register/confirm/" + authID.Raw()
-	if u, err := url.Parse(a.registerConfirmURL(authID)); err == nil { //nolint:noinlineerr
+	//nolint:noinlineerr
+	if u, err := url.Parse(a.registerConfirmURL(authID)); err == nil {
 		path = u.Path
 	}
 
@@ -765,7 +889,11 @@ func (a *AuthProviderOIDC) sshCheckSource(
 			Str("auth_id", authID.Hidden()).
 			Msg("OIDC callback hit non-registration path with auth request that is not an SSH check binding")
 
-		return types.NodeView{}, NewHTTPError(http.StatusBadRequest, "auth session is not for SSH check", nil)
+		return types.NodeView{}, NewHTTPError(
+			http.StatusBadRequest,
+			"auth session is not for SSH check",
+			nil,
+		)
 	}
 
 	binding := authReq.SSHCheckBinding()
@@ -777,7 +905,11 @@ func (a *AuthProviderOIDC) sshCheckSource(
 			Uint64("src_node_id", binding.SrcNodeID.Uint64()).
 			Msg("SSH check src node no longer exists")
 
-		return types.NodeView{}, NewHTTPError(http.StatusGone, "src node no longer exists", nil)
+		return types.NodeView{}, NewHTTPError(
+			http.StatusGone,
+			"src node no longer exists",
+			nil,
+		)
 	}
 
 	// Strict identity binding: only the user that owns the src node
@@ -791,7 +923,11 @@ func (a *AuthProviderOIDC) sshCheckSource(
 			Str("oidc_user", user.Username()).
 			Msg("SSH check rejected: src node has no user owner")
 
-		return types.NodeView{}, NewHTTPError(http.StatusForbidden, "src node has no user owner", nil)
+		return types.NodeView{}, NewHTTPError(
+			http.StatusForbidden,
+			"src node has no user owner",
+			nil,
+		)
 	}
 
 	if srcNode.UserID().Get() != user.ID {
@@ -803,7 +939,11 @@ func (a *AuthProviderOIDC) sshCheckSource(
 			Str("oidc_user", user.Username()).
 			Msg("SSH check rejected: OIDC user is not the owner of src node")
 
-		return types.NodeView{}, NewHTTPError(http.StatusForbidden, "OIDC user is not the owner of the SSH source node", nil)
+		return types.NodeView{}, NewHTTPError(
+			http.StatusForbidden,
+			"OIDC user is not the owner of the SSH source node",
+			nil,
+		)
 	}
 
 	return srcNode, nil
@@ -831,8 +971,14 @@ func (a *AuthProviderOIDC) beginConfirmation(
 ) {
 	authReq, ok := a.h.state.GetAuthCacheEntry(authID)
 	if !ok {
-		log.Debug().Caller().Str("auth_id", authID.Hidden()).Msg("auth session expired before authorization completed")
-		httpUserError(writer, NewHTTPError(http.StatusGone, "login session expired, try again", nil))
+		log.Debug().
+			Caller().
+			Str("auth_id", authID.Hidden()).
+			Msg("auth session expired before authorization completed")
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusGone, "login session expired, try again", nil),
+		)
 
 		return
 	}
@@ -841,7 +987,14 @@ func (a *AuthProviderOIDC) beginConfirmation(
 		log.Warn().Caller().
 			Str("auth_id", authID.Hidden()).
 			Msg("OIDC callback hit registration path with auth request that is not a node registration")
-		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "auth session is not for node registration", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(
+				http.StatusBadRequest,
+				"auth session is not for node registration",
+				nil,
+			),
+		)
 
 		return
 	}
@@ -863,7 +1016,13 @@ func (a *AuthProviderOIDC) beginConfirmation(
 		CSRF:       csrf,
 	})
 
-	a.setRegisterConfirmCookie(writer, req, authID, csrf, int(authCacheExpiration.Seconds()))
+	a.setRegisterConfirmCookie(
+		writer,
+		req,
+		authID,
+		csrf,
+		int(authCacheExpiration.Seconds()),
+	)
 
 	// 303 See Other so the browser issues a fresh GET for the
 	// confirmation page and leaves the code-bearing URL behind as a
@@ -900,7 +1059,10 @@ func (a *AuthProviderOIDC) RegisterConfirmGetHandler(
 
 	pending := authReq.PendingConfirmation()
 	if pending == nil {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "registration not OIDC-authorized", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "registration not OIDC-authorized", nil),
+		)
 
 		return
 	}
@@ -912,13 +1074,19 @@ func (a *AuthProviderOIDC) RegisterConfirmGetHandler(
 	// the node being registered does.
 	cookie, err := req.Cookie(registerConfirmCSRFCookie)
 	if err != nil {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "missing csrf cookie", err))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "missing csrf cookie", err),
+		)
 
 		return
 	}
 
 	if cookie.Value != pending.CSRF {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "csrf token mismatch", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "csrf token mismatch", nil),
+		)
 
 		return
 	}
@@ -949,18 +1117,22 @@ func (a *AuthProviderOIDC) RegisterConfirmGetHandler(
 
 		dst, ok := a.h.state.GetNodeByID(authReq.SSHCheckBinding().DstNodeID)
 		if !ok {
-			httpUserError(writer, NewHTTPError(http.StatusGone, "destination node no longer exists", nil))
+			httpUserError(
+				writer,
+				NewHTTPError(http.StatusGone, "destination node no longer exists", nil),
+			)
 
 			return
 		}
 
-		content = templates.SSHCheckConfirm(info, src.GivenName(), dst.GivenName()).Render()
+		content = templates.SSHCheckConfirm(info, src.GivenName(), dst.GivenName()).
+			Render()
 	} else {
 		regData := authReq.RegistrationData()
 		info.Hostname = regData.Hostname
 		info.MachineKey = regData.MachineKey.ShortString()
 
-		if node, ok := a.h.state.LoginNode(regData.MachineKey, types.UserID(user.ID)); ok {
+		if node, ok := a.h.state.LoginNode(regData, types.UserID(user.ID)); ok {
 			info.ExistingNode = node.GivenName()
 		}
 
@@ -1002,28 +1174,39 @@ func (a *AuthProviderOIDC) RegisterConfirmHandler(
 	// submitting an arbitrarily large body to ParseForm.
 	req.Body = http.MaxBytesReader(writer, req.Body, 4*1024)
 
-	if err := req.ParseForm(); err != nil { //nolint:noinlineerr,gosec // body is bounded above
+	//nolint:noinlineerr,gosec // body is bounded above
+	if err := req.ParseForm(); err != nil {
 		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "invalid form", err))
 
 		return
 	}
 
-	formCSRF := req.PostFormValue(registerConfirmCSRFCookie) //nolint:gosec // body is bounded above
+	//nolint:gosec // body is bounded above
+	formCSRF := req.PostFormValue(registerConfirmCSRFCookie)
 	if formCSRF == "" {
-		httpUserError(writer, NewHTTPError(http.StatusBadRequest, "missing csrf token", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusBadRequest, "missing csrf token", nil),
+		)
 
 		return
 	}
 
 	cookie, err := req.Cookie(registerConfirmCSRFCookie)
 	if err != nil {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "missing csrf cookie", err))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "missing csrf cookie", err),
+		)
 
 		return
 	}
 
 	if cookie.Value != formCSRF {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "csrf token mismatch", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "csrf token mismatch", nil),
+		)
 
 		return
 	}
@@ -1037,13 +1220,23 @@ func (a *AuthProviderOIDC) RegisterConfirmHandler(
 
 	pending := authReq.PendingConfirmation()
 	if pending == nil {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "registration not OIDC-authorized", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(http.StatusForbidden, "registration not OIDC-authorized", nil),
+		)
 
 		return
 	}
 
 	if pending.CSRF != cookie.Value {
-		httpUserError(writer, NewHTTPError(http.StatusForbidden, "csrf token does not match cached registration", nil))
+		httpUserError(
+			writer,
+			NewHTTPError(
+				http.StatusForbidden,
+				"csrf token does not match cached registration",
+				nil,
+			),
+		)
 
 		return
 	}
@@ -1085,11 +1278,17 @@ func (a *AuthProviderOIDC) RegisterConfirmHandler(
 		content = renderAuthSuccessTemplate(user)
 	} else {
 		_, reauth := a.h.state.LoginNode(
-			authReq.RegistrationData().MachineKey,
+			authReq.RegistrationData(),
 			types.UserID(user.ID),
 		)
 
-		node, err := a.handleRegistration(req.Context(), user, authID, authReq, pending.NodeExpiry)
+		node, err := a.handleRegistration(
+			req.Context(),
+			user,
+			authID,
+			authReq,
+			pending.NodeExpiry,
+		)
 		if err != nil {
 			if requestEnded(req, err) {
 				return
@@ -1155,15 +1354,24 @@ func (a *AuthProviderOIDC) handleRegistration(
 
 	if err != nil {
 		if errors.Is(err, types.ErrHostinfoTooLarge) {
-			return types.NodeView{}, newHTTPUserError(http.StatusBadRequest, "node report too large",
-				"This device reports too much data. Ask your administrator to reduce its reported metadata, then sign in again.", err)
+			return types.NodeView{}, newHTTPUserError(
+				http.StatusBadRequest,
+				"node report too large",
+				"This device reports too much data. Ask your administrator to reduce its reported metadata, then sign in again.",
+				err,
+			)
 		}
 
 		// As on Tailscale SaaS, the reason is the message: without it the
 		// person who just authenticated sees a generic 500 page for what is
 		// their request being refused, not the server failing.
 		if errors.Is(err, state.ErrRequestedTagsInvalidOrNotPermitted) {
-			return types.NodeView{}, newHTTPUserError(http.StatusBadRequest, err.Error(), err.Error(), err)
+			return types.NodeView{}, newHTTPUserError(
+				http.StatusBadRequest,
+				err.Error(),
+				err.Error(),
+				err,
+			)
 		}
 
 		return types.NodeView{}, fmt.Errorf("registering node: %w", err)
@@ -1196,7 +1404,11 @@ func renderRegistrationSuccessTemplate(
 
 	if !node.Approved() {
 		result.Heading = "Device approval required"
-		result.Message = fmt.Sprintf("Node %s (%s) is registered. Contact your administrator to approve this device.", node.StringID(), node.GivenName())
+		result.Message = fmt.Sprintf(
+			"Node %s (%s) is registered. Contact your administrator to approve this device.",
+			node.StringID(),
+			node.GivenName(),
+		)
 	}
 
 	return bytes.NewBufferString(templates.AuthSuccess(result).Render())

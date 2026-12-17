@@ -51,14 +51,21 @@ var (
 // ListPeers returns peers of node, regardless of any Policy or if the node is expired.
 // If no peer IDs are given, all peers are returned.
 // If at least one peer ID is given, only these peer nodes will be returned.
-func (hsdb *HSDatabase) ListPeers(nodeID types.NodeID, peerIDs ...types.NodeID) (types.Nodes, error) {
+func (hsdb *HSDatabase) ListPeers(
+	nodeID types.NodeID,
+	peerIDs ...types.NodeID,
+) (types.Nodes, error) {
 	return ListPeers(hsdb.DB, nodeID, peerIDs...)
 }
 
 // ListPeers returns peers of node, regardless of any Policy or if the node is expired.
 // If no peer IDs are given, all peers are returned.
 // If at least one peer ID is given, only these peer nodes will be returned.
-func ListPeers(tx *gorm.DB, nodeID types.NodeID, peerIDs ...types.NodeID) (types.Nodes, error) {
+func ListPeers(
+	tx *gorm.DB,
+	nodeID types.NodeID,
+	peerIDs ...types.NodeID,
+) (types.Nodes, error) {
 	nodes := types.Nodes{}
 
 	err := preloadNode(tx).
@@ -176,7 +183,10 @@ func (hsdb *HSDatabase) SetLastSeen(nodeID types.NodeID, lastSeen time.Time) err
 // SetLastSeen sets a node's last seen field indicating that we
 // have recently communicating with this node.
 func SetLastSeen(tx *gorm.DB, nodeID types.NodeID, lastSeen time.Time) error {
-	return tx.Model(&types.Node{}).Where("id = ?", nodeID).Update("last_seen", lastSeen).Error
+	return tx.Model(&types.Node{}).
+		Where("id = ?", nodeID).
+		Update("last_seen", lastSeen).
+		Error
 }
 
 func (hsdb *HSDatabase) NodeSetExpiry(nodeID types.NodeID, expiry *time.Time) error {
@@ -260,7 +270,12 @@ func DeleteNode(tx *gorm.DB,
 
 // RegisterNodeForTest is used only for testing purposes to register a node directly in the database.
 // Production code should use [state.State.HandleNodeFromAuthPath] or [state.State.HandleNodeFromPreAuthKey].
-func RegisterNodeForTest(tx *gorm.DB, node types.Node, ipv4 *netip.Addr, ipv6 *netip.Addr) (*types.Node, error) {
+func RegisterNodeForTest(
+	tx *gorm.DB,
+	node types.Node,
+	ipv4 *netip.Addr,
+	ipv6 *netip.Addr,
+) (*types.Node, error) {
 	if !testing.Testing() {
 		panic("RegisterNodeForTest can only be called during tests")
 	}
@@ -417,7 +432,9 @@ type pendingDeletion struct {
 
 // NewEphemeralGarbageCollector creates a new [EphemeralGarbageCollector], it takes
 // a deleteFunc that will be called when a node is scheduled for deletion.
-func NewEphemeralGarbageCollector(deleteFunc func(types.NodeID)) *EphemeralGarbageCollector {
+func NewEphemeralGarbageCollector(
+	deleteFunc func(types.NodeID),
+) *EphemeralGarbageCollector {
 	return &EphemeralGarbageCollector{
 		toBeDeleted: make(map[types.NodeID]ephemeralTimer),
 		deleteCh:    make(chan pendingDeletion, 10),
@@ -566,7 +583,10 @@ func firstOr(def string, opt []string) string {
 	return def
 }
 
-func (hsdb *HSDatabase) CreateNodeForTest(user *types.User, hostname ...string) *types.Node {
+func (hsdb *HSDatabase) CreateNodeForTest(
+	user *types.User,
+	hostname ...string,
+) *types.Node {
 	if !testing.Testing() {
 		panic("CreateNodeForTest can only be called during tests")
 	}
@@ -607,7 +627,10 @@ func (hsdb *HSDatabase) CreateNodeForTest(user *types.User, hostname ...string) 
 	return node
 }
 
-func (hsdb *HSDatabase) CreateRegisteredNodeForTest(user *types.User, hostname ...string) *types.Node {
+func (hsdb *HSDatabase) CreateRegisteredNodeForTest(
+	user *types.User,
+	hostname ...string,
+) *types.Node {
 	if !testing.Testing() {
 		panic("CreateRegisteredNodeForTest can only be called during tests")
 	}
@@ -637,7 +660,11 @@ func (hsdb *HSDatabase) CreateRegisteredNodeForTest(user *types.User, hostname .
 	return registeredNode
 }
 
-func (hsdb *HSDatabase) CreateNodesForTest(user *types.User, count int, hostnamePrefix ...string) []*types.Node {
+func (hsdb *HSDatabase) CreateNodesForTest(
+	user *types.User,
+	count int,
+	hostnamePrefix ...string,
+) []*types.Node {
 	if !testing.Testing() {
 		panic("CreateNodesForTest can only be called during tests")
 	}
@@ -657,7 +684,11 @@ func (hsdb *HSDatabase) CreateNodesForTest(user *types.User, count int, hostname
 	return nodes
 }
 
-func (hsdb *HSDatabase) CreateRegisteredNodesForTest(user *types.User, count int, hostnamePrefix ...string) []*types.Node {
+func (hsdb *HSDatabase) CreateRegisteredNodesForTest(
+	user *types.User,
+	count int,
+	hostnamePrefix ...string,
+) []*types.Node {
 	if !testing.Testing() {
 		panic("CreateRegisteredNodesForTest can only be called during tests")
 	}
@@ -678,7 +709,9 @@ func (hsdb *HSDatabase) CreateRegisteredNodesForTest(user *types.User, count int
 }
 
 // allocateTestIPs allocates sequential test IPs for nodes during testing.
-func (hsdb *HSDatabase) allocateTestIPs(nodeID types.NodeID) (*netip.Addr, *netip.Addr, error) {
+func (hsdb *HSDatabase) allocateTestIPs(
+	nodeID types.NodeID,
+) (*netip.Addr, *netip.Addr, error) {
 	if !testing.Testing() {
 		panic("allocateTestIPs can only be called during tests")
 	}
@@ -702,7 +735,26 @@ func (hsdb *HSDatabase) allocateTestIPs(nodeID types.NodeID) (*netip.Addr, *neti
 	ipv4 := netip.AddrFrom4([4]byte{100, 64, highByte, lowByte})
 
 	// For IPv6, use the last two bytes of the address (fd7a:115c:a1e0::high:low)
-	ipv6 := netip.AddrFrom16([16]byte{0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, highByte, lowByte})
+	ipv6 := netip.AddrFrom16(
+		[16]byte{
+			0xfd,
+			0x7a,
+			0x11,
+			0x5c,
+			0xa1,
+			0xe0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			highByte,
+			lowByte,
+		},
+	)
 
 	return &ipv4, &ipv6, nil
 }

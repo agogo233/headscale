@@ -174,6 +174,7 @@ func registerUsers(api huma.API, b Backend) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/users",
 		Summary:     "List users",
+		Description: "In ID order.",
 		Tags:        []string{"Users"},
 	}, needs(scope.UsersRead), nil, func(ctx context.Context, in *listUsersInput) (*struct{ Body UserList }, error) {
 		pg, err := openPage[uint64](in.PageQuery, "users", in.Name, in.Email)
@@ -281,14 +282,16 @@ func registerUsers(api huma.API, b Backend) {
 		Description:  "Changes the fields that are sent and leaves the others, as JSON Merge Patch (RFC 7396). A user from OIDC cannot be changed. A new name or email must not equal the name, the email or the provider identifier of another user, without regard to case. An OAuth access token cannot change the name or the email.",
 		Tags:         []string{"Users"},
 		MaxBodyBytes: maxUserBody,
-	}, needs(scope.Users).withTokenRules(&tokenCannotChangeUserNameOrEmail), append([]answer{
-		userNotFound,
-		onError(
-			db.ErrCannotChangeOIDCUser,
-			CodeUserManagedByOIDC,
-			"The identity provider owns this user; change it there.",
-		),
-	}, userTaken...), func(ctx context.Context, in *updateUserInput) (*userOutput, error) {
+	}, needs(scope.Users).withTokenRules(&tokenCannotChangeUserNameOrEmail), append(
+		[]answer{
+			userNotFound,
+			onError(
+				db.ErrCannotChangeOIDCUser,
+				CodeUserManagedByOIDC,
+				"The identity provider owns this user; change it there.",
+			),
+		},
+		userTaken...), func(ctx context.Context, in *updateUserInput) (*userOutput, error) {
 		id, err := pathID[types.UserID](in.ID)
 		if err != nil {
 			return nil, err

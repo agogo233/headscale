@@ -129,16 +129,6 @@ func convertPolicyUserEmails(policyJSON string) []byte {
 	return []byte(policyJSON)
 }
 
-// loadGrantTestFile loads and parses a single grant capture HuJSON file.
-func loadGrantTestFile(t *testing.T, path string) *testcapture.Capture {
-	t.Helper()
-
-	c, err := testcapture.Read(path)
-	require.NoError(t, err, "failed to read test file %s", path)
-
-	return c
-}
-
 // grantSkipReasons lists checks where headscale differs from SaaS, keyed
 // <test_id>[/<node>/<check>]. A listed check that matches fails, so a fix
 // must delete its entry.
@@ -170,7 +160,7 @@ func TestGrantsCompat(t *testing.T) {
 	users := setupGrantsCompatUsers()
 
 	for _, file := range files {
-		tf := loadGrantTestFile(t, file)
+		tf := readCapture(t, file)
 
 		t.Run(tf.TestID, func(t *testing.T) {
 			t.Parallel()
@@ -214,7 +204,7 @@ func TestGrantsCompatPeerCapMap(t *testing.T) {
 	users := setupGrantsCompatUsers()
 
 	for _, file := range files {
-		tf := loadGrantTestFile(t, file)
+		tf := readCapture(t, file)
 		if tf.Input.APIResponseCode == 400 || tf.Error {
 			continue
 		}
@@ -225,7 +215,9 @@ func TestGrantsCompatPeerCapMap(t *testing.T) {
 			nodes := buildGrantsNodesFromCapture(users, tf)
 
 			pm, err := NewPolicyManager(
-				convertPolicyUserEmails(tf.Input.FullPolicy), users, nodes.ViewSlice(),
+				convertPolicyUserEmails(tf.Input.FullPolicy),
+				users,
+				nodes.ViewSlice(),
 			)
 			require.NoError(t, err, "%s: failed to create policy manager", tf.TestID)
 
@@ -254,7 +246,10 @@ func TestGrantsCompatPeerCapMap(t *testing.T) {
 					if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 						t.Errorf(
 							"%s/%s/peer=%s: Peer.CapMap mismatch (-tailscale +headscale):\n%s",
-							tf.TestID, viewerName, peerName, diff,
+							tf.TestID,
+							viewerName,
+							peerName,
+							diff,
 						)
 					}
 				}
@@ -292,34 +287,48 @@ func testGrantSuccess(
 	for nodeName, capture := range tf.Captures {
 		t.Run(nodeName, func(t *testing.T) {
 			node := findGrantsNode(nodes, nodeName)
-			require.NotNilf(t, node,
-				"golden node %s not found in test setup", nodeName)
+			require.NotNilf(t, node, "golden node %s not found in test setup", nodeName)
 
 			wantRules := capture.PacketFilterRules
 
-			compatCheck(t, grantSkipReasons, tf.TestID+"/"+nodeName+"/filter", func() string {
-				gotRules := policyutil.ReduceFilterRules(
-					node.View(),
-					pol.compileFilterRulesForNode(users, node.View(), nodes.ViewSlice()),
-				)
+			compatCheck(
+				t,
+				grantSkipReasons,
+				tf.TestID+"/"+nodeName+"/filter",
+				func() string {
+					gotRules := policyutil.ReduceFilterRules(
+						node.View(),
+						pol.compileFilterRulesForNode(
+							users,
+							node.View(),
+							nodes.ViewSlice(),
+						),
+					)
 
-				pmRules, err := pm.FilterForNode(node.View())
-				if err != nil {
-					return err.Error()
-				}
+					pmRules, err := pm.FilterForNode(node.View())
+					if err != nil {
+						return err.Error()
+					}
 
-				var diffs []string
+					var diffs []string
 
-				if diff := cmp.Diff(wantRules, gotRules, opts...); diff != "" {
-					diffs = append(diffs, "filter rules mismatch (-tailscale +headscale):\n"+diff)
-				}
+					if diff := cmp.Diff(wantRules, gotRules, opts...); diff != "" {
+						diffs = append(
+							diffs,
+							"filter rules mismatch (-tailscale +headscale):\n"+diff,
+						)
+					}
 
-				if diff := cmp.Diff(wantRules, pmRules, opts...); diff != "" {
-					diffs = append(diffs, "policy manager filter rules mismatch (-tailscale +headscale):\n"+diff)
-				}
+					if diff := cmp.Diff(wantRules, pmRules, opts...); diff != "" {
+						diffs = append(
+							diffs,
+							"policy manager filter rules mismatch (-tailscale +headscale):\n"+diff,
+						)
+					}
 
-				return strings.Join(diffs, "\n")
-			})
+					return strings.Join(diffs, "\n")
+				},
+			)
 		})
 	}
 }
