@@ -1,6 +1,8 @@
 FROM docker.io/golang:1.27.4-bookworm AS builder
 
 ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_TIME=unknown
 ARG TARGETARCH
 WORKDIR /go/src/headscale
 
@@ -9,7 +11,10 @@ RUN go mod download
 
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build \
-    -ldflags="-s -w" \
+    -ldflags="-s -w \
+      -X github.com/juanfont/headscale/hscontrol/types.buildVersion=${VERSION} \
+      -X github.com/juanfont/headscale/hscontrol/types.buildCommit=${COMMIT} \
+      -X github.com/juanfont/headscale/hscontrol/types.buildTime=${BUILD_TIME}" \
     -o /go/bin/headscale ./cmd/headscale
 
 FROM debian:trixie-slim

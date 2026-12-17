@@ -40,6 +40,24 @@ func (v *VersionInfo) String() string {
 
 var buildInfo = sync.OnceValues(debug.ReadBuildInfo)
 
+var (
+	buildVersion = ""
+	buildCommit  = ""
+	buildTime    = ""
+)
+
+func applyBuildOverrides(info *VersionInfo) {
+	if buildVersion != "" {
+		info.Version = buildVersion
+	}
+	if buildCommit != "" {
+		info.Commit = buildCommit
+	}
+	if buildTime != "" {
+		info.BuildTime = buildTime
+	}
+}
+
 var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
 	info := &VersionInfo{
 		Version:   "dev",
@@ -52,27 +70,27 @@ var GetVersionInfo = sync.OnceValue(func() *VersionInfo {
 		},
 	}
 
-	buildInfo, ok := buildInfo()
-	if !ok {
-		return info
-	}
+	bi, ok := buildInfo()
+	if ok {
+		// Extract version from module path or main version
+		if bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+			info.Version = bi.Main.Version
+		}
 
-	// Extract version from module path or main version
-	if buildInfo.Main.Version != "" && buildInfo.Main.Version != "(devel)" {
-		info.Version = buildInfo.Main.Version
-	}
-
-	// Extract build settings
-	for _, setting := range buildInfo.Settings {
-		switch setting.Key {
-		case "vcs.revision":
-			info.Commit = setting.Value
-		case "vcs.modified":
-			info.Dirty = setting.Value == "true"
-		case "vcs.time":
-			info.BuildTime = setting.Value
+		// Extract build settings
+		for _, setting := range bi.Settings {
+			switch setting.Key {
+			case "vcs.revision":
+				info.Commit = setting.Value
+			case "vcs.modified":
+				info.Dirty = setting.Value == "true"
+			case "vcs.time":
+				info.BuildTime = setting.Value
+			}
 		}
 	}
+
+	applyBuildOverrides(info)
 
 	return info
 })
