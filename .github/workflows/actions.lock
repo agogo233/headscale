@@ -19,7 +19,7 @@ dependencies:
         repo_id: 197814629
     'actions/delete-package-versions@v5':
         ref: 'v5'
-        commit: 'sha1-25ad4af5be03aef10e0b3376b248688b7a44c40b'
+        commit: 'sha1-e5bc658cc4c965c472efe991f8beea3981499c55'
         owner_id: 44036562
         repo_id: 237012274
     'actions/setup-go@v5':
