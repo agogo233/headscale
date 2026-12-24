@@ -13,6 +13,24 @@
 
 It also has many breaking changes: the command line is new, the configuration is strict and typed, and the old API goes away in 0.33. Read the upgrade checklist first, then the sections that apply to you.
 
+### Changes since 0.30.0-alpha.1
+
+**New**
+
+- Invalid extra DNS records now prevent Headscale from starting. [#3901](https://github.com/juanfont/headscale/pull/3901)
+- Tagged nodes reconnect on shared devices with single-use auth keys. [#3883](https://github.com/juanfont/headscale/pull/3883)
+- Headscale accepts OIDC ID tokens signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 when the provider advertises the algorithm. [#3699](https://github.com/juanfont/headscale/pull/3699)
+- Building Headscale from source requires Go 1.27.5 or newer. [#3699](https://github.com/juanfont/headscale/pull/3699)
+
+**Changed since 0.30.0-alpha.1**
+
+- DERP node order may change once on upgrade. [#3884](https://github.com/juanfont/headscale/pull/3884)
+- `--columns='*'` shows every column on any `list` command. [#3900](https://github.com/juanfont/headscale/pull/3900)
+
+**Fixed since 0.30.0-alpha.1**
+
+- `/admin` now returns `404` when `node.device_approval` is disabled. [#3899](https://github.com/juanfont/headscale/pull/3899)
+
 ### Upgrade checklist
 
 **Before you upgrade**
@@ -337,6 +355,7 @@ $ headscale users get 3
 # new
 $ headscale nodes list --filter 'last-seen>30d'
 $ headscale nodes list --columns +os,+hostname --sort -last-seen
+$ headscale nodes list --columns='*'
 $ headscale nodes list --list-columns
 $ headscale auth keys list --filter owner=tag:ci
 ```
@@ -960,8 +979,7 @@ off by default. Every device registered before the upgrade is approved.
 - A device that logs in through OIDC or with an ordinary auth key waits.
   `headscale auth register` approves the device it registers. So does a key
   made with `headscale auth keys create <owner> --preapproved`.
-- `tailscale up` on a waiting device prints a link to `<server_url>/admin`.
-  That page explains how to approve the device.
+- `tailscale up` links to `<server_url>/admin`. Headscale shows approval instructions there only when `node.device_approval` is enabled. [#3899](https://github.com/juanfont/headscale/pull/3899)
 - The v2 API works as Tailscale does. `POST /api/v2/device/{id}/authorized`
   with `false` unapproves a device. `authorized` on a device shows its
   approval. `GET /api/v2/tailnet/-/settings` shows `devicesApprovalOn`. Change
@@ -1090,6 +1108,7 @@ A policy must list the tag: add `"tag:tailsql": []` to `tagOwners`. Without it, 
 
 #### Configuration files
 
+- `dns.extra_records` and `dns.extra_records_path` require a DNS name and an IP address for each record. Remove unknown fields and use `A`, `AAAA` or omit `type`. Run `headscale check all` with the new binary before upgrading. [#3901](https://github.com/juanfont/headscale/pull/3901)
 - The configuration file must end in `.yaml`, `.yml`, `.json` or `.hujson`. [#3674](https://github.com/juanfont/headscale/pull/3674)
 - `derp.paths` and `dns.extra_records_path` files must end in `.yaml`, `.yml`, `.json` or `.hujson`. The extension picks the format. [#3695](https://github.com/juanfont/headscale/pull/3695)
 - A `derp.paths` file fails to load when it has neither regions nor `homeparams`, or a key that `tailcfg.DERPMap` does not have, such as a misspelt `regionscore`. [#2932](https://github.com/juanfont/headscale/pull/2932)
@@ -1244,6 +1263,7 @@ Every option below is under `services.headscale`.
 
 #### Nodes and routes
 
+- A tagged node reconnects with its original auth key even when the user who created the key owns another node on the same device. [#3883](https://github.com/juanfont/headscale/pull/3883)
 - A login on a device with several tagged nodes renews the node its client is, by its node key. One of them was picked at random, so a login could renew another node or add a device. [#3880](https://github.com/juanfont/headscale/pull/3880)
 - A rejected registration answers the waiting node with the rejection, and `tailscale up` shows it and stops. It used to wait on a new auth URL with no reason shown. [#3840](https://github.com/juanfont/headscale/pull/3840)
 - A login refused over requested tags shows the reason on the browser's error page. It used to be a generic 500 page. [#3840](https://github.com/juanfont/headscale/pull/3840)
@@ -1281,7 +1301,7 @@ Every option below is under `services.headscale`.
 
 #### Control protocol
 
-- DERP map refreshes keep the node order. Clients keep their home relay. [#3649](https://github.com/juanfont/headscale/pull/3649)
+- Each installation keeps its DERP node order across refreshes and restarts. Clients keep their home relay. [#3649](https://github.com/juanfont/headscale/pull/3649) [#3884](https://github.com/juanfont/headscale/pull/3884)
 - The embedded STUN server no longer returns IPv4 addresses as IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`). [#3662](https://github.com/juanfont/headscale/pull/3662)
 - Nodes with `disable-ipv4` get their peers over IPv6 only. [#3649](https://github.com/juanfont/headscale/pull/3649)
 - `AllowedIPs` list the node's own addresses first. `tailscale whois` reads them in this order. [#3649](https://github.com/juanfont/headscale/pull/3649)
@@ -1345,6 +1365,15 @@ Every option below is under `services.headscale`.
 - The NixOS module's `headscale` service supports `systemctl reload`. [#3633](https://github.com/juanfont/headscale/pull/3633)
 - `headscale generate nixos-options` is new. Each release attaches its output as `headscale-nixos-options.nix`. [#3680](https://github.com/juanfont/headscale/pull/3680)
 - The NixOS unit no longer has `CAP_CHOWN`: its capability set is empty unless `listen_addr` needs `CAP_NET_BIND_SERVICE`. [#3682](https://github.com/juanfont/headscale/pull/3682)
+
+## 0.29.9 (2026-12-22)
+
+**Minimum supported Tailscale client version: v1.80.0**
+
+### Changes
+
+- Build with Go 1.27.5 and update dependencies, which fixes vulnerabilities in `net/http`, `encoding/json` and `mime`. [#3914](https://github.com/juanfont/headscale/pull/3914)
+- Headscale accepts OIDC ID tokens signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 when the provider advertises the algorithm. [#3914](https://github.com/juanfont/headscale/pull/3914)
 
 ## 0.29.8 (2026-11-26)
 

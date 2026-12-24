@@ -20,8 +20,8 @@ node is owned by a Headscale user and a tagged node is owned by a tag. Tagged de
 
 ## Registration methods
 
-There are two main ways to register new nodes, [web authentication](#web-authentication) and [registration with a pre
-authenticated key](#pre-authenticated-key). Both methods can be used to register personal and tagged nodes.
+There are two main ways to register new nodes, [web authentication](#web-authentication) and [registration with an auth
+key](#auth-key). Both methods can be used to register personal and tagged nodes.
 
 ### Web authentication
 
@@ -91,39 +91,11 @@ headscale users create <USER>
     listed as "online" in the output of `headscale nodes list`. The `OWNER` column displays the tags that own the
     node.
 
-### Pending authentication limits
+### Auth key
 
-Headscale keeps admitted authentication requests until they complete or expire.
-When registration capacity is reached, new requests receive HTTP 503 with
-`Retry-After` instead of invalidating someone else's pending approval. Existing
-approvals and pre-authenticated key registration remain available. SSH checks
-have 64 reserved entries beyond the registration allocation, including in the
-OIDC state cache.
-
-The default registration allocation is 1024 entries. The advanced
-`tuning.register_cache_max_entries` setting changes that allocation. Pending
-registration retains only hostname, OS and requested tags from Hostinfo; other
-metadata arrives with the node's first MapRequest. The full cached registration
-must fit within 64 KiB when serialized; larger payloads are rejected without
-truncating authentication metadata. Noise
-registrations return HTTP 200 with `RegisterResponse.Error` so the Tailscale
-client displays the permanent size error. The admin API reports this size error
-as HTTP 413.
-At the default allocation, retained registration payloads use at most 64 MiB
-plus record overhead. This is a cache-storage bound, not a bound on total server
-memory or concurrent request processing.
-
-OIDC login URLs must reference an existing pending authentication of the matching
-type. OIDC callback state is single-use, including when the identity provider
-exchange fails; restart the browser login flow after such an error. Capacity
-limits protect admitted requests but cannot guarantee admission during sustained
-overload.
-
-### Pre authenticated key
-
-Registration with a pre authenticated key (or auth key) is a non-interactive way to register a new node. The Headscale
-administrator creates a preauthkey upfront and this preauthkey can then be used to register a node non-interactively.
-Its best suited for automation.
+Registration with an auth key (or pre authenticated key) is a non-interactive way to register a new node. The Headscale
+administrator creates an auth key upfront and this auth key can then be used to register a node non-interactively. Its
+best suited for automation.
 
 === "Personal devices"
 
@@ -133,14 +105,14 @@ Its best suited for automation.
     headscale users create <USER>
     ```
 
-    Create a new pre authenticated key for your user, by name or by the `<USER_ID>` that `headscale users list` shows:
+    Create a new auth key for your user, either by user name or user id (see `headscale users list`):
 
     ```console
     headscale auth keys create <USER>
     ```
 
-    The above prints a pre authenticated key with the default settings (can be used once and is valid for one hour). Use
-    this auth key to register a node non-interactively:
+    The above prints an auth key with the default settings (can be used once and is valid for one hour). Use this auth
+    key to register a node non-interactively:
 
     ```console
     tailscale up --login-server <YOUR_HEADSCALE_URL> --auth-key <YOUR_AUTH_KEY>
@@ -151,16 +123,15 @@ Its best suited for automation.
 
 === "Tagged devices"
 
-    Create a new pre authenticated key owned by at least one tag, as a comma separated list:
+    Create a new auth key owned by at least one tag, as a comma separated list:
 
     ```console
     headscale auth keys create tag:<TAG>
     ```
 
-    The above prints a pre authenticated key with the default settings (can be used once and is valid for one hour). Use
-    this auth key to register a node non-interactively. You don't need to provide the `--advertise-tags` parameter as
-    the tags are automatically read from the pre authenticated key. Advertising a subset of the key's tags is accepted;
-    any other tag is rejected:
+    The above prints an auth key with the default settings (can be used once and is valid for one hour). Use this auth
+    key to register a node non-interactively. You don't need to provide the `--advertise-tags` parameter as the tags are
+    automatically read from the auth key. Advertising a subset of the key's tags is accepted; any other tag is rejected:
 
     ```console
     tailscale up --login-server <YOUR_HEADSCALE_URL> --auth-key <YOUR_AUTH_KEY>
@@ -183,8 +154,8 @@ A device that waits is registered and connected to Headscale, but it is not part
 peer sees it, its MagicDNS name does not resolve, it gets no DNS configuration or certificate, it serves no routes and the embedded DERP server refuses it when
 `derp.server.verify_clients` is on. On the device, `tailscale status` reports that
 it is not yet approved; it starts to work as soon as it is approved, without a new login.
-`tailscale up` prints a link to `<server_url>/admin`; Headscale serves a page there that tells an administrator how to
-approve the device.
+`tailscale up` prints a link to `<server_url>/admin`. Headscale shows approval instructions there when `node.device_approval`
+is enabled. When the setting is disabled, `/admin` returns `404`, even for a manually unapproved device.
 
 What happens to a new device depends on how it registers:
 
@@ -192,8 +163,8 @@ What happens to a new device depends on how it registers:
 | -------------------------------------------------- | ------------------------------------------------- |
 | [Web authentication](#web-authentication)          | Approved: `headscale auth register` is the review |
 | [OpenID Connect](oidc.md)                          | Waits                                             |
-| [Pre authenticated key](#pre-authenticated-key)    | Waits                                             |
-| Pre authenticated key created with `--preapproved` | Approved                                          |
+| [Auth key](#auth-key)                              | Waits                                             |
+| [Auth key](#auth-key) created with `--preapproved` | Approved                                          |
 
 List the devices that wait, approve one, or take an approval back:
 

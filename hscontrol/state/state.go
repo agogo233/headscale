@@ -5407,11 +5407,9 @@ func (s *State) createNewNodeFromAuth(
 	})
 }
 
-// HandleNodeFromPreAuthKey handles node registration using a pre-authentication key.
-// findExistingNodeForPAK looks up an existing node by machine key,
-// matching the PAK's ownership. A key with a user finds that user's node,
-// else the machine's tagged node; a tags-only key checks UserID(0) since
-// tagged nodes have no owning user.
+// findExistingNodeForPAK prefers a tagged node presenting its current node key
+// even when the auth key names another node on the machine. Otherwise the
+// auth key determines which node can reauthenticate.
 func (s *State) findExistingNodeForPAK(
 	machineKey key.MachinePublic,
 	pak *types.PreAuthKey,
@@ -5457,13 +5455,17 @@ func (s *State) findExistingNodeForPAK(
 	}
 
 	if pak.User != nil {
+		// Under its own node key the machine's tagged node is that node
+		// restarting, whatever key it sends (#3312), even beside a node of the
+		// key's user; pakReregister lets that key only wake it.
+		if hasTagged && tagged.NodeKey() == nodeKey {
+			return tagged, true, nil
+		}
+
 		node, ok := all[types.UserID(pak.User.ID)]
 		if !ok {
-			// The machine's tagged node, when the key speaks for it. Any other
-			// key under its own node key is the device restarting (#3312);
-			// pakReregister lets that key only wake it.
-			node, ok = tagged, hasTagged &&
-				canReuseTaggedNodeWithKey(tagged, pak, nodeKey)
+			// The machine's tagged node, when the key speaks for it.
+			node, ok = tagged, hasTagged && pak.CanReauthenticate(tagged)
 		}
 
 		return node, ok, nil
@@ -5538,14 +5540,6 @@ func machineTaggedNode(
 
 func isOtherUserOwnedNode(node types.NodeView, ownerID, userID types.UserID) bool {
 	return ownerID != 0 && ownerID != userID && !node.IsTagged()
-}
-
-func canReuseTaggedNodeWithKey(
-	node types.NodeView,
-	pak *types.PreAuthKey,
-	nodeKey key.NodePublic,
-) bool {
-	return node.IsTagged() && (pak.CanReauthenticate(node) || node.NodeKey() == nodeKey)
 }
 
 func canClaimTaggedNode(node types.NodeView, userID types.UserID) bool {
@@ -5751,10 +5745,8 @@ func (s *State) HandleNodeFromPreAuthKey(
 
 	var before types.NodeView
 
-	// If this node exists for this user, update the node in place. For a
-	// tags-only key (pak.User == nil) this is true when the machine already has
-	// a tagged node (findExistingNodeForPAK matches it under UserID 0); for a
-	// user-owned key it is true when the same user already has the node.
+	// A restart preserves the node's identity even when the auth key belongs
+	// to a user who owns another node on this machine.
 	if existsSameUser && existingNodeSameUser.Valid() {
 		finalNode, before, err = s.reregisterNodeWithPAK(
 			existingNodeSameUser,

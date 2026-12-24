@@ -92,7 +92,10 @@ func (h *Headscale) createRouter(
 	r.Get("/apple", h.AppleConfigMessage)
 	r.Get("/apple/{platform}", h.ApplePlatformConfig)
 	r.Get("/windows", h.WindowsConfigMessage)
-	r.Get("/admin", h.DeviceApprovalMessage)
+
+	if h.cfg.Node.DeviceApproval {
+		r.Get("/admin", h.DeviceApprovalMessage)
+	}
 
 	r.Post("/verify", h.VerifyHandler)
 
